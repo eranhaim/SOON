@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { formatAgorot, LEAD_STATUS_LABELS, type ConversationDetail } from '@soon/shared';
 
+import { useChromeEdges } from '@/components/AppChrome';
 import { Button } from '@/components/Button';
 
 import { PressableScale } from '@/components/motion';
@@ -22,6 +23,8 @@ import { colors, fonts, radius, shadow, space, textStart } from '@/theme/tokens'
 
 /** One conversation (spec §8). Polls every few seconds, so both sides see new messages live. */
 export default function Thread() {
+  // The app bars (AppChrome) already hold the safe areas when they are shown.
+  const chromeEdges = useChromeEdges(['top', 'bottom']);
   const { id } = useLocalSearchParams<{ id: string }>();
   const qc = useQueryClient();
   const q = useApiQuery<ConversationDetail>(keys.conversation(id), `/api/conversations/${id}`, { refetchInterval: 3000 });
@@ -82,7 +85,7 @@ export default function Thread() {
   }
 
   return (
-    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.root} edges={chromeEdges}>
       <View style={styles.header}>
         <PressableScale
           accessibilityRole="button"

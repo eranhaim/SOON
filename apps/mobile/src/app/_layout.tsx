@@ -11,6 +11,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
+import { AppChrome } from '@/components/AppChrome';
 import { DialogHost } from '@/components/DialogHost';
 import { GuideHost } from '@/components/GuideHost';
 import { LangProvider } from '@/lib/lang';
@@ -42,14 +43,16 @@ export default function RootLayout() {
     <QueryProvider>
       <LangProvider>
         <StatusBar style="dark" />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: colors.background },
-            animation: 'fade',
-          }}>
-          <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: colors.night } }} />
-        </Stack>
+        <AppChrome>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: colors.background },
+              animation: 'fade',
+            }}>
+            <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: colors.night } }} />
+          </Stack>
+        </AppChrome>
         <GuideHost />
         <DialogHost />
       </LangProvider>

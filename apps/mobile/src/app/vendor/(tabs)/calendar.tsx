@@ -79,7 +79,7 @@ export default function VendorCalendar() {
       right={
         <View style={{ flexDirection: 'row', gap: space.sm }}>
           <Button label="סנכרון" icon="refresh-cw" size="sm" variant="outline" onPress={() => setSyncing(true)} />
-          <Button label="חסימה" icon="plus" size="sm" onPress={() => setAdding(true)} />
+          <Button label="צור אירוע" icon="plus" size="sm" onPress={() => setAdding(true)} />
         </View>
       }>
       <Reveal style={styles.calendarCard}>

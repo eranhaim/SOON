@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { colors, shadow, space } from '@/theme/tokens';
 
+import { useChromeEdges } from './AppChrome';
 import { PressableScale } from './motion';
 import { Text } from './Text';
 
@@ -44,8 +45,10 @@ export function Screen({
   refreshing,
   onRefresh,
   contentStyle,
-  edges = ['top'],
+  edges: edgesProp = ['top'],
 }: Props) {
+  // Between the app bars (couple / vendor app) the bars already hold the safe areas.
+  const edges = useChromeEdges(edgesProp);
   const backButton = back ? (
     <PressableScale
       accessibilityRole="button"

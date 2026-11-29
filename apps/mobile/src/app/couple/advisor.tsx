@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View, type ScrollView as ScrollViewType } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useChromeEdges } from '@/components/AppChrome';
 import { PressableScale } from '@/components/motion';
 import { Text } from '@/components/Text';
 import { api } from '@/lib/api';
@@ -15,6 +16,8 @@ const STARTERS = ['מה הדבר הבא שכדאי לנו לסגור?', 'איך 
 
 /** AI wedding advisor: questions about planning, answered with the couple's own data. */
 export default function Advisor() {
+  // The app bars (AppChrome) already hold the safe areas when they are shown.
+  const chromeEdges = useChromeEdges(['top', 'bottom']);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,7 +48,7 @@ export default function Advisor() {
   }
 
   return (
-    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.root} edges={chromeEdges}>
       <View style={styles.header}>
         <PressableScale
           accessibilityRole="button"

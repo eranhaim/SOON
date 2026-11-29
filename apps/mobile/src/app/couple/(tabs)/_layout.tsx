@@ -1,14 +1,6 @@
-import { AppTabs, type TabDef } from '@/components/TabBar';
+import { AppTabs } from '@/components/TabBar';
 
-/** Couple navigation (spec §2): Home · Search · Saved · Planning · Profile. */
-const TABS: TabDef[] = [
-  { name: 'index', title: 'בית', icon: 'home' },
-  { name: 'explore', title: 'חיפוש', icon: 'search' },
-  { name: 'saved', title: 'שמורים', icon: 'heart' },
-  { name: 'planning', title: 'תכנון', icon: 'grid' },
-  { name: 'profile', title: 'פרופיל', icon: 'user' },
-];
-
+/** Couple sections (spec §2): Home · Search · Saved · Planning · Profile. The bar is in AppChrome. */
 export default function CoupleTabs() {
-  return <AppTabs tabs={TABS} />;
+  return <AppTabs tabs={['index', 'explore', 'saved', 'planning', 'profile']} />;
 }

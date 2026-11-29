@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { CoupleChatDetail } from '@soon/shared';
 
+import { useChromeEdges } from '@/components/AppChrome';
 import { PressableScale } from '@/components/motion';
 import { Loading } from '@/components/Screen';
 import { Text } from '@/components/Text';
@@ -17,6 +18,8 @@ import { colors, fonts, radius, shadow, space, textStart } from '@/theme/tokens'
 
 /** Couple ↔ couple chat (community). Polls every few seconds, like vendor chats. */
 export default function CoupleChat() {
+  // The app bars (AppChrome) already hold the safe areas when they are shown.
+  const chromeEdges = useChromeEdges(['top', 'bottom']);
   const { id } = useLocalSearchParams<{ id: string }>();
   const qc = useQueryClient();
   const key = ['couple-chat', id];
@@ -56,7 +59,7 @@ export default function CoupleChat() {
   }
 
   return (
-    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.root} edges={chromeEdges}>
       <View style={styles.header}>
         <PressableScale
           accessibilityRole="button"

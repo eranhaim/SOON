@@ -13,6 +13,8 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
         <meta name="theme-color" content="#FFFFFF" />
         <ScrollViewStyleReset />
+        {/* No browser focus outline on buttons, links and fields (pressed states show focus instead). */}
+        <style dangerouslySetInnerHTML={{ __html: '*:focus, *:focus-visible { outline: none !important; }' }} />
         {headNodes}
       </head>
       <body {...bodyAttributes}>

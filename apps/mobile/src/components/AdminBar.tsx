@@ -3,13 +3,11 @@ import { router, usePathname, type Href } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { confirm } from '@/lib/confirm';
-import { signOutToStart } from '@/lib/demo';
 import { useSessionUser } from '@/lib/session';
 import { colors, fonts, hairline, radius, shadow, space } from '@/theme/tokens';
 
 import { Logo } from './Logo';
-import { PressableScale } from './motion';
+import { SignOutButton } from './SignOut';
 import { Text } from './Text';
 import type { IconName } from './ui';
 
@@ -49,10 +47,6 @@ export function AdminBar() {
     );
   });
 
-  async function signOut() {
-    if (await confirm('התנתקות', 'לצאת מחשבון הניהול במכשיר הזה?', 'התנתקות')) await signOutToStart();
-  }
-
   return (
     <View style={[styles.bar, { paddingTop: insets.top }]}>
       <View style={styles.inner}>
@@ -80,14 +74,7 @@ export function AdminBar() {
                 {user.email}
               </Text>
             ) : null}
-            <PressableScale accessibilityRole="button" accessibilityLabel="התנתקות" scaleTo={0.95} onPress={signOut} style={styles.signOut}>
-              <Feather name="log-out" size={16} color={colors.inkSoft} />
-              {width >= 400 ? (
-                <Text variant="label" color={colors.inkSoft}>
-                  התנתקות
-                </Text>
-              ) : null}
-            </PressableScale>
+            <SignOutButton label={width >= 400} />
           </View>
         </View>
 
@@ -113,16 +100,4 @@ const styles = StyleSheet.create({
   itemOn: { backgroundColor: colors.accentSoft },
   itemPressed: { backgroundColor: colors.offWhite },
   account: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  signOut: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    minWidth: 38,
-    height: 38,
-    paddingHorizontal: 12,
-    borderRadius: radius.pill,
-    borderWidth: hairline,
-    borderColor: colors.stoneDeep,
-  },
 });

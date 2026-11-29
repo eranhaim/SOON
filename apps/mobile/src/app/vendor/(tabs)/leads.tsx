@@ -60,8 +60,9 @@ export default function VendorLeads() {
     { key: 'other', label: 'בהמתנה / לא רלוונטי', tone: colors.inkMuted, leads: items.filter((l) => OTHER.includes(l.status)) },
   ];
 
+  // The app bar above holds the top safe area.
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <SafeAreaView style={styles.root} edges={[]}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: space.xxxl }}>
         <View style={styles.head}>
           <View style={{ flex: 1, gap: 4 }}>

@@ -231,8 +231,9 @@ export default function Explore() {
     </View>
   );
 
+  // The app bar above holds the top safe area.
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <SafeAreaView style={styles.root} edges={[]}>
       <FlatList
         key={columns}
         data={items}

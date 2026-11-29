@@ -8,12 +8,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { formatAgorot, formatHebrewDate, VENDOR_CATEGORIES, type CoupleHomeDTO } from '@soon/shared';
 
+import { useChrome } from '@/components/AppChrome';
 import { Button } from '@/components/Button';
 import { CountBadge } from '@/components/CountBadge';
 import { CoverPicker, DEFAULT_COVER } from '@/components/CoverPicker';
 import { PressableScale, Reveal, useCountUp } from '@/components/motion';
 import { ProgressBar } from '@/components/Progress';
-import { Logo } from '@/components/Logo';
 import { Loading, Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { VendorCard } from '@/components/VendorCard';
@@ -26,6 +26,7 @@ import { colors, fonts, radius, shadow, space } from '@/theme/tokens';
 /** Couple home (spec §4): photo hero with countdown, progress tiles, nudges, personal feed. */
 export default function CoupleHome() {
   const insets = useSafeAreaInsets();
+  const chrome = useChrome();
   const q = useApiQuery<CoupleHomeDTO>(keys.home, '/api/couple/home');
   const [coverOpen, setCoverOpen] = useState(false);
   const days = useCountUp(q.data?.daysToGo ?? 0);
@@ -60,8 +61,9 @@ export default function CoupleHome() {
             locations={[0, 0.25, 0.55, 1]}
             style={StyleSheet.absoluteFill}
           />
-          <View style={[styles.heroTop, { paddingTop: insets.top + space.md }]}>
-            <Logo variant="symbol" size={34} color={colors.inverse} />
+          {/* The app bar above holds the logo and the top safe area. */}
+          <View style={[styles.heroTop, { paddingTop: (chrome.top ? 0 : insets.top) + space.md }]}>
+            <View />
             <View style={styles.heroActions}>
               <GlassButton icon="message-circle" label="הודעות" badge={unread} onPress={() => router.push('/messages' as Href)} />
               <GlassButton icon="camera" label="תמונת רקע" onPress={() => setCoverOpen(true)} />
