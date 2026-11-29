@@ -36,6 +36,17 @@ export async function buildApp() {
     trustProxy: true, // behind Caddy in production
   });
 
+  // A JSON content type with an empty body (some clients send the header on body-less PUT /
+  // DELETE) is treated as "no body" instead of a 400. Non-empty bodies use Fastify's own
+  // parser, which keeps its prototype-poisoning protection.
+  const parseJson = app.getDefaultJsonParser('error', 'error');
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    const text = body.toString(); // parseAs 'string' gives a string; the type also allows Buffer
+    if (text.trim() === '') return done(null, undefined);
+    parseJson(request, text, done);
+  });
+
   await app.register(cors, {
     origin: env.WEB_ORIGINS,
     credentials: true,
