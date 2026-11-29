@@ -312,6 +312,9 @@ export const leadPaymentInputSchema = z.object({
   amount: agorot,
   dueDate: isoDate.nullable().optional(),
   paid: z.boolean().optional(),
+  /** The day the couple paid: marks the payment paid on that day (null: not paid yet). */
+  paidOn: isoDate.nullable().optional(),
+  note: nullableText(500),
 });
 export const leadPaymentUpdateSchema = leadPaymentInputSchema.partial();
 
