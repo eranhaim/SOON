@@ -114,7 +114,8 @@ export const addMediaSchema = z.object({
 
 // ---------- admin ----------
 export const adminRejectSchema = z.object({ reason: z.string().trim().min(5, 'נא לפרט סיבה').max(1000) });
-export const adminSuspendSchema = z.object({ reason: z.string().trim().min(5, 'נא לפרט סיבה').max(1000) });
+/** Disabling a vendor (hidden from couples); the reason is optional. */
+export const adminSuspendSchema = z.object({ reason: z.string().trim().max(1000).optional() });
 
 // ---------- uploads ----------
 export const UPLOAD_PURPOSES = [

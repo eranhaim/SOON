@@ -3,7 +3,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { VENDOR_STATUS_LABELS, VENDOR_STATUSES, type AdminVendorList, type VendorStatus } from '@soon/shared';
+import { VENDOR_STATUS_LABELS, type AdminVendorList, type VendorStatus } from '@soon/shared';
 
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
@@ -12,9 +12,12 @@ import { api } from '@/lib/api';
 import { formatDate } from '@/lib/dates';
 import { colors, hairline, space } from '@/theme/tokens';
 
-/** Vendor approvals queue. Pending first; other statuses one tap away. */
+/** Vendors go live at once; the admin can only disable (hide from couples) or delete them. */
+const SHOWN: VendorStatus[] = ['approved', 'suspended'];
+
+/** All vendors: active ones first, disabled ones one tap away. */
 export default function AdminVendors() {
-  const [status, setStatus] = useState<VendorStatus>('pending');
+  const [status, setStatus] = useState<VendorStatus>('approved');
   const [data, setData] = useState<AdminVendorList | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -41,13 +44,13 @@ export default function AdminVendors() {
   return (
     <Screen edges={[]}
       title="ניהול ספקים"
-      subtitle="אישור ספקים חדשים לפני שהם מופיעים לזוגות"
+      subtitle="השבתה מסתירה ספק מהזוגות. מחיקה מוחקת את העסק ואת החשבון."
       maxWidth={960}
       refreshing={loading}
       onRefresh={() => load(status)}
       >
       <ChipGroup>
-        {VENDOR_STATUSES.map((s) => (
+        {SHOWN.map((s) => (
           <Chip
             key={s}
             label={VENDOR_STATUS_LABELS[s]}
@@ -61,7 +64,7 @@ export default function AdminVendors() {
       {failed ? (
         <Text color={colors.danger}>לא הצלחנו לטעון את הרשימה.</Text>
       ) : data && data.items.length === 0 && !loading ? (
-        <Text color={colors.inkSoft}>{status === 'pending' ? 'אין ספקים שממתינים לאישור.' : 'אין ספקים בסטטוס הזה.'}</Text>
+        <Text color={colors.inkSoft}>{status === 'approved' ? 'אין ספקים פעילים.' : 'אין ספקים מושבתים.'}</Text>
       ) : null}
 
       <View>
@@ -82,7 +85,7 @@ export default function AdminVendors() {
                 {`${v.categoryLabel} · ${v.ownerEmail}`}
               </Text>
               <Text variant="caption" color={colors.inkMuted}>
-                {v.submittedAt ? `נשלח לאישור ${formatDate(v.submittedAt)}` : `עודכן ${formatDate(v.updatedAt)}`}
+                {`עודכן ${formatDate(v.updatedAt)}`}
               </Text>
             </View>
             <StatusBadge status={v.status} />

@@ -14,6 +14,7 @@ import {
 import { db } from '../db';
 import { adminAction, category, user, vendor } from '../db/schema';
 import { parseBody, requireAdmin } from '../session';
+import { resetVendors } from '../services/admin-reset';
 import { loadVendor } from './vendors';
 
 /** Allowed moderation transitions: action → (from statuses, to status). */
@@ -65,13 +66,13 @@ async function transition(
 }
 
 export async function adminRoutes(app: FastifyInstance) {
-  /** Vendors by status (default: pending, oldest submission first) + counts per status. */
+  /** Vendors by status (default: active, last updated first) + counts per status. */
   app.get<{ Querystring: { status?: string } }>('/api/admin/vendors', async (request, reply) => {
     const admin = await requireAdmin(request, reply);
     if (!admin) return;
     const status = (VENDOR_STATUSES as readonly string[]).includes(request.query.status ?? '')
       ? (request.query.status as VendorStatus)
-      : 'pending';
+      : 'approved';
 
     const [rows, countRows] = await Promise.all([
       db
@@ -164,7 +165,17 @@ export async function adminRoutes(app: FastifyInstance) {
     if (!admin) return;
     const body = await parseBody(adminSuspendSchema, request.body, reply);
     if (!body) return;
-    return transition(reply, admin.id, request.params.id, 'vendor.suspend', body.reason);
+    return transition(reply, admin.id, request.params.id, 'vendor.suspend', body.reason || null);
+  });
+
+  /** Deletes the vendor's business with everything it owns, and the owner's vendor account. */
+  app.delete<{ Params: { id: string } }>('/api/admin/vendors/:id', async (request, reply) => {
+    const admin = await requireAdmin(request, reply);
+    if (!admin) return;
+    if (!/^[0-9a-f-]{36}$/i.test(request.params.id)) return reply.status(404).send({ error: 'Not found' });
+    const res = await resetVendors(admin.id, request.params.id);
+    if (!res.deleted.vendors) return reply.status(404).send({ error: 'Not found' });
+    return res;
   });
 
   app.post<{ Params: { id: string } }>('/api/admin/vendors/:id/reinstate', async (request, reply) => {

@@ -129,14 +129,17 @@ export async function resetCouples(adminUserId: string, log: FastifyBaseLogger):
  * with everything the business owns. Couples' own rows that only mention the vendor stay
  * (budget lines keep the business name, board pictures and couple events lose the link).
  */
-export async function resetVendors(adminUserId: string): Promise<AdminResetResultDTO> {
+export async function resetVendors(adminUserId: string, onlyVendorId?: string): Promise<AdminResetResultDTO> {
+  // One vendor (admin "delete vendor"): that business and its owner's vendor account only.
+  const oneVendor = onlyVendorId ? sql` and v.id = ${onlyVendorId}` : sql``;
+  const oneUser = onlyVendorId ? sql` and u.id in (select owner_user_id from vendor where id = ${onlyVendorId})` : sql``;
   const deleted = await db.transaction(async (tx) => {
     await tx.execute(sql`
       create temp table reset_users on commit drop as
-      select u.id from "user" u where u.role = 'vendor' and ${notAdmin()}`);
+      select u.id from "user" u where u.role = 'vendor' and ${notAdmin()}${oneUser}`);
     await tx.execute(sql`
       create temp table reset_vendors on commit drop as
-      select v.id from vendor v join "user" u on u.id = v.owner_user_id where ${notAdmin()}`);
+      select v.id from vendor v join "user" u on u.id = v.owner_user_id where ${notAdmin()}${oneVendor}`);
     await tx.execute(sql`
       create temp table reset_reviews on commit drop as
       select r.id from review r where r.vendor_id in (select id from reset_vendors)`);
@@ -174,7 +177,11 @@ export async function resetVendors(adminUserId: string): Promise<AdminResetResul
         or (target_type = 'review' and target_id in (select id::text from reset_reviews))`);
     await tx.execute(sql`delete from vendor where id in (select id from reset_vendors)`);
     await tx.execute(sql`delete from "user" where id in (select id from reset_users)`);
-    await logAction(tx, adminUserId, 'reset.vendors', n);
+    if (onlyVendorId) {
+      await tx.execute(sql`
+        insert into admin_action (admin_user_id, action, target_type, target_id, reason)
+        values (${adminUserId}, 'vendor.delete', 'platform', ${onlyVendorId}, ${JSON.stringify(n)})`);
+    } else await logAction(tx, adminUserId, 'reset.vendors', n);
     return n;
   });
   return { ok: true, deleted };

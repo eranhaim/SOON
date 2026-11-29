@@ -11,6 +11,12 @@ try {
 } catch (err) {
   app.log.error(err, 'admin login account sync failed');
 }
+// Vendors no longer wait for admin approval: businesses left in the old flow go live.
+try {
+  await pool.query(`update vendor set status = 'approved', status_reason = null where status in ('draft', 'pending', 'rejected')`);
+} catch (err) {
+  app.log.error(err, 'vendor status update failed');
+}
 
 const shutdown = async (signal: string) => {
   app.log.info(`${signal} received, shutting down`);

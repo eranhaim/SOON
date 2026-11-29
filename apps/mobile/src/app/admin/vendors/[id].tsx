@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 
@@ -7,7 +7,6 @@ import { getVendorReadiness, type AdminVendorDetail, type VendorOwnerDTO } from 
 import { Button } from '@/components/Button';
 import { Loading, Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
-import { TextField } from '@/components/TextField';
 import { VendorPage } from '@/components/VendorPage';
 import { Card, Divider, ReadinessList, SectionTitle, StatusBadge } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
@@ -18,17 +17,15 @@ import { colors, radius, shadow, space } from '@/theme/tokens';
 const ACTION_LABELS: Record<string, string> = {
   'vendor.approve': 'אושר',
   'vendor.reject': 'נדחה',
-  'vendor.suspend': 'הושעה',
-  'vendor.reinstate': 'הושב לפעילות',
+  'vendor.suspend': 'הושבת',
+  'vendor.reinstate': 'הופעל מחדש',
 };
 
-/** Review one vendor: storefront as couples see it, owner details, and moderation actions. */
+/** One vendor: storefront as couples see it, owner details, and disable / enable / delete. */
 export default function AdminVendorReview() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [detail, setDetail] = useState<AdminVendorDetail | null>(null);
   const [failed, setFailed] = useState(false);
-  const [mode, setMode] = useState<'reject' | 'suspend' | null>(null);
-  const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -51,25 +48,36 @@ export default function AdminVendorReview() {
     };
   }, [id]);
 
-  async function act(action: 'approve' | 'reject' | 'suspend' | 'reinstate') {
+  async function act(action: 'suspend' | 'reinstate') {
     setError(undefined);
-    if (action === 'approve' || action === 'reinstate') {
-      const ok = await confirm(
-        action === 'approve' ? 'אישור ספק' : 'החזרה לפעילות',
-        'הפרופיל יוצג לזוגות בחיפוש. להמשיך?',
-        'אישור',
-      );
-      if (!ok) return;
-    }
+    const ok =
+      action === 'suspend'
+        ? await confirm('השבתת ספק', 'הספק לא יוצג לזוגות עד שתפעילו אותו מחדש. להמשיך?', 'השבתה')
+        : await confirm('הפעלה מחדש', 'הספק יוצג שוב לזוגות. להמשיך?', 'הפעלה');
+    if (!ok) return;
     setBusy(true);
     try {
-      await api<VendorOwnerDTO>(`/api/admin/vendors/${id}/${action}`, {
-        method: 'POST',
-        json: action === 'reject' || action === 'suspend' ? { reason } : {},
-      });
-      setMode(null);
-      setReason('');
+      await api<VendorOwnerDTO>(`/api/admin/vendors/${id}/${action}`, { method: 'POST', json: {} });
       await load();
+    } catch (err) {
+      setError(errorMessage(err, 'הפעולה נכשלה'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setError(undefined);
+    const ok = await confirm(
+      'מחיקת ספק',
+      'העסק, התוכן, הלידים, השיחות והחשבון של הספק יימחקו לצמיתות. אי אפשר לבטל. להמשיך?',
+      'מחיקה',
+    );
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api(`/api/admin/vendors/${id}`, { method: 'DELETE' });
+      router.replace('/admin');
     } catch (err) {
       setError(errorMessage(err, 'הפעולה נכשלה'));
     } finally {
@@ -94,59 +102,17 @@ export default function AdminVendorReview() {
         <View style={{ flexGrow: 1, flexBasis: 320, gap: space.lg }}>
           <Card tone="muted">
             <StatusBadge status={vendor.status} />
-            {vendor.submittedAt ? (
-              <Text variant="caption" color={colors.inkSoft}>
-                {`נשלח לאישור ${formatDateTime(vendor.submittedAt)}`}
-              </Text>
-            ) : null}
-            {vendor.statusReason ? (
-              <Text variant="bodySmall" color={colors.inkSoft}>
-                {`סיבה: ${vendor.statusReason}`}
-              </Text>
-            ) : null}
-
-            {mode ? (
-              <>
-                <TextField
-                  label={mode === 'reject' ? 'סיבת הדחייה (תוצג לספק)' : 'סיבת ההשעיה (תוצג לספק)'}
-                  value={reason}
-                  onChangeText={setReason}
-                  multiline
-                  style={{ minHeight: 90, textAlignVertical: 'top' }}
-                  autoFocus
-                />
-                <View style={{ flexDirection: 'row', gap: space.sm }}>
-                  <Button variant="ghost" label="ביטול" onPress={() => setMode(null)} style={{ flex: 1 }} />
-                  <Button
-                    label={mode === 'reject' ? 'דחייה' : 'השעיה'}
-                    loading={busy}
-                    disabled={reason.trim().length < 5}
-                    onPress={() => act(mode)}
-                    style={{ flex: 2 }}
-                  />
-                </View>
-              </>
-            ) : (
-              <View style={{ gap: space.sm }}>
-                {vendor.status === 'pending' || vendor.status === 'rejected' ? (
-                  <Button label="אישור ופרסום" loading={busy} onPress={() => act('approve')} />
-                ) : null}
-                {vendor.status === 'pending' ? (
-                  <Button variant="outline" label="דחייה עם הערה" onPress={() => setMode('reject')} />
-                ) : null}
-                {vendor.status === 'approved' ? (
-                  <Button variant="outline" label="השעיה" onPress={() => setMode('suspend')} />
-                ) : null}
-                {vendor.status === 'suspended' ? (
-                  <Button label="החזרה לפעילות" loading={busy} onPress={() => act('reinstate')} />
-                ) : null}
-                {vendor.status === 'draft' ? (
-                  <Text variant="bodySmall" color={colors.inkSoft}>
-                    הספק עדיין לא שלח את הפרופיל לאישור.
-                  </Text>
-                ) : null}
-              </View>
-            )}
+            <Text variant="bodySmall" color={colors.inkSoft}>
+              {vendor.status === 'suspended' ? 'הספק מושבת ולא מוצג לזוגות.' : 'הספק מוצג לזוגות.'}
+            </Text>
+            <View style={{ gap: space.sm }}>
+              {vendor.status === 'suspended' ? (
+                <Button label="הפעלה מחדש" loading={busy} onPress={() => act('reinstate')} />
+              ) : (
+                <Button variant="outline" label="השבתה" loading={busy} onPress={() => act('suspend')} />
+              )}
+              <Button variant="ghost" label="מחיקת הספק" disabled={busy} onPress={remove} />
+            </View>
             {error ? (
               <Text variant="bodySmall" color={colors.danger}>
                 {error}

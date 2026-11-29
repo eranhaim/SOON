@@ -71,7 +71,7 @@ export default function Business() {
             {vendorLink(vendor.slug).replace(/^https?:\/\//, '')}
           </Text>
           <Text variant="caption" color={colors.inkMuted}>
-            {vendor.status === 'approved' ? 'שימו אותו בביו באינסטגרם או שלחו ללקוחות.' : 'הקישור יפעל לזוגות אחרי אישור העמוד.'}
+            {vendor.status === 'approved' ? 'שימו אותו בביו באינסטגרם או שלחו ללקוחות.' : 'הקישור לא פעיל כי העמוד הושבת.'}
           </Text>
         </View>
         <PressableScale accessibilityRole="button" accessibilityLabel="העתקת הקישור" onPress={() => void copyLink(vendorLink(vendor.slug))} style={styles.linkBtn}>

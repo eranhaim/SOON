@@ -21,9 +21,9 @@ export type VendorStatus = (typeof VENDOR_STATUSES)[number];
 export const VENDOR_STATUS_LABELS: Record<VendorStatus, string> = {
   draft: 'טיוטה',
   pending: 'ממתין לאישור',
-  approved: 'מאושר',
+  approved: 'פעיל',
   rejected: 'נדחה',
-  suspended: 'מושעה',
+  suspended: 'מושבת',
 };
 
 /** Admin moderation actions, recorded in admin_action (spec §17: admin action log). */
@@ -34,6 +34,7 @@ export const ADMIN_ACTIONS = [
   'vendor.reinstate',
   'vendor.feature',
   'vendor.unfeature',
+  'vendor.delete',
   'review.hide',
   'review.restore',
   'user.ban',

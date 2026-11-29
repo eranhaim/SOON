@@ -176,7 +176,8 @@ export async function vendorRoutes(app: FastifyInstance) {
             planActiveUntil: body.plan === 'basic' ? null : new Date(Date.now() + TRIAL_DAYS * 86_400_000),
             slug: randomSlug(),
             categorySlug: body.category,
-            status: 'draft',
+            // Live at once (no admin approval); an admin can disable or delete it later.
+            status: 'approved',
             phone: body.phone,
             email: user.email,
             about: body.about ?? null,
@@ -423,25 +424,6 @@ export async function vendorRoutes(app: FastifyInstance) {
     const body = await parseBody(reorderSchema, request.body, reply);
     if (!body) return;
     await reorder(table, ctx.vendor.id, body.ids);
-    return reloadOwn(ctx.vendor.id);
-  });
-
-  /** Submit the storefront for admin approval (draft/rejected → pending). */
-  app.post('/api/vendors/me/submit', async (request, reply) => {
-    const ctx = await requireOwnVendor(request, reply);
-    if (!ctx) return;
-    if (ctx.vendor.status !== 'draft' && ctx.vendor.status !== 'rejected') {
-      return reply.status(409).send({ error: `Cannot submit while ${ctx.vendor.status}` });
-    }
-    const current = await loadVendor(ctx.vendor);
-    const missing = getVendorReadiness(current).filter((i) => !i.done);
-    if (missing.length) {
-      return reply.status(400).send({ error: 'הפרופיל עדיין לא מלא', missing: missing.map((m) => m.key) });
-    }
-    await db
-      .update(vendor)
-      .set({ status: 'pending', submittedAt: new Date(), statusReason: null })
-      .where(and(eq(vendor.id, ctx.vendor.id), inArray(vendor.status, ['draft', 'rejected'])));
     return reloadOwn(ctx.vendor.id);
   });
 

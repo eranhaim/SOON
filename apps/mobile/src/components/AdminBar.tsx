@@ -12,7 +12,7 @@ import { Text } from './Text';
 import type { IconName } from './ui';
 
 const SECTIONS: { href: string; label: string; icon: IconName; match?: (path: string) => boolean }[] = [
-  { href: '/admin', label: 'אישור ספקים', icon: 'check-circle', match: (p) => p === '/admin' || p.startsWith('/admin/vendors') },
+  { href: '/admin', label: 'ספקים', icon: 'briefcase', match: (p) => p === '/admin' || p.startsWith('/admin/vendors') },
   { href: '/admin/users', label: 'משתמשים', icon: 'users' },
   { href: '/admin/couples', label: 'זוגות', icon: 'heart' },
   { href: '/admin/templates', label: 'תבניות', icon: 'layout' },
