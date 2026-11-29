@@ -157,6 +157,12 @@ export type SiteActivityDTO = {
 };
 
 // ---------- admin ----------
+/**
+ * The built-in admin account behind the /admin login screen (password only).
+ * The server keeps it in sync with the ADMIN_PASSWORD environment variable at startup.
+ */
+export const ADMIN_LOGIN_EMAIL = 'admin@lovesoon.online';
+
 export type AdminUserDTO = {
   id: string;
   name: string;
