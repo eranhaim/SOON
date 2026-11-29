@@ -49,6 +49,11 @@ const envSchema = z.object({
         .map((e) => e.trim().toLowerCase())
         .filter(Boolean),
     ),
+  /**
+   * Password of the built-in admin account (ADMIN_LOGIN_EMAIL in @soon/shared) behind the
+   * /admin login screen. Synced at startup (admin-account.ts). Empty = the account is left alone.
+   */
+  ADMIN_PASSWORD: optional,
 
   // S3-compatible object storage (Vultr). Uploads are disabled if any are missing.
   S3_ENDPOINT: optional,
