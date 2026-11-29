@@ -39,6 +39,9 @@ export const ADMIN_ACTIONS = [
   'user.ban',
   'user.unban',
   'category.update',
+  'reset.couples',
+  'reset.vendors',
+  'reset.demo',
 ] as const;
 export type AdminAction = (typeof ADMIN_ACTIONS)[number];
 
