@@ -19,6 +19,9 @@ import { Button } from './Button';
 import { Text } from './Text';
 import { Divider, type IconName } from './ui';
 
+/** Width / height of the cover hero. The vendor crops a new cover to this shape. */
+export const COVER_ASPECT = 1 / 0.62;
+
 export type VendorAction = 'save' | 'message' | 'availability' | 'quote';
 export type EditSection = 'cover' | 'details' | 'about' | 'portfolio' | 'packages' | 'faq' | 'availability';
 
@@ -53,7 +56,7 @@ export function VendorPage({ vendor, onAction, saved, onEdit, onAddMedia, mediaS
   return (
     <View style={{ width: '100%' }} onLayout={(e) => setMeasured(Math.round(e.nativeEvent.layout.width))}>
       {/* Hero */}
-      <View style={[styles.hero, { height: Math.round(pageWidth * 0.62) }]}>
+      <View style={[styles.hero, { height: Math.round(pageWidth / COVER_ASPECT) }]}>
         {vendor.coverUrl ? (
           <Image source={vendor.coverUrl} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
         ) : (
