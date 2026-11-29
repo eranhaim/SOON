@@ -316,6 +316,12 @@ export type MyReviewDTO = {
   body: string;
 } | null;
 
+/**
+ * GET /api/vendors/:id/my-review. `canReview` is false until the couple has contacted the vendor
+ * (message thread, match call, or the vendor has them as a client); PUT then answers 403 `not_eligible`.
+ */
+export type MyReviewResponse = { review: MyReviewDTO; canReview: boolean };
+
 export type CommunityCoupleDTO = {
   weddingId: string;
   names: string;

@@ -86,6 +86,8 @@ export const keys = {
   calendar: ['calendar'] as const,
   dashboard: ['vendor-dashboard'] as const,
   reviews: (slug: string) => ['reviews', slug] as const,
+  /** The couple's own review of a vendor and whether they may write one (changes after contact). */
+  myReview: (vendorId: string) => ['my-review', vendorId] as const,
   unread: ['unread'] as const,
   playlist: ['planning', 'playlist'] as const,
   invitation: ['planning', 'invitation'] as const,
