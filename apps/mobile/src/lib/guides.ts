@@ -235,7 +235,7 @@ export const GUIDES: Guide[] = [
     key: 'vendor-faq',
     role: 'vendor',
     match: is('/vendor/faq'),
-    steps: [{ icon: 'help-circle', title: 'שאלות נפוצות', body: 'בחרו תשובה אחת לכל שאלה מוכנה. אפשר להוסיף גם שאלות משלכם.' }],
+    steps: [{ icon: 'help-circle', title: 'שאלות נפוצות', body: 'בחרו תשובה אחת לכל שאלה מוכנה, או ערכו ומחקו אותה. אפשר להוסיף גם שאלות משלכם.' }],
   },
   {
     key: 'vendor-stats',

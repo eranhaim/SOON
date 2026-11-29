@@ -178,6 +178,8 @@ export const vendor = pgTable(
     priceToAgorot: integer('price_to_agorot'),
     cancellationPolicy: text('cancellation_policy'),
     isFeatured: boolean('is_featured').notNull().default(false),
+    /** FAQ_TEMPLATES keys the vendor deleted: those ready questions are not offered again. */
+    hiddenFaqTemplates: text('hidden_faq_templates').array().notNull().default(sql`'{}'::text[]`),
     /** Subscription plan (PLANS in @soon/shared). Billing is not connected yet. */
     plan: text('plan').notNull().default('basic'),
     planSince: timestamp('plan_since', { withTimezone: true }),

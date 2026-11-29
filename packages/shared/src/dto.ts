@@ -66,6 +66,8 @@ export type VendorOwnerDTO = VendorPublicDTO & {
   reviewedAt: string | null;
   phone: string | null;
   email: string | null;
+  /** Ready FAQ questions (FAQ_TEMPLATES keys) the vendor deleted. */
+  hiddenFaqTemplates: string[];
 };
 
 // ---------- admin ----------
