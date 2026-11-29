@@ -10,6 +10,14 @@
 :80 {
 	encode zstd gzip
 
+	# Before the no-cache rule below, pages were sent with no Cache-Control, so browsers may
+	# still hold an old app version (that old version sent /admin to /choose-role). The first
+	# response a browser gets without the marker cookie tells it to drop its cache for this site.
+	# Bump the number to force this again.
+	@stale not header Cookie *soon_cv=2*
+	header @stale Clear-Site-Data `"cache"`
+	header @stale +Set-Cookie "soon_cv=2; Path=/; Max-Age=31536000; Secure; SameSite=Lax"
+
 	handle /api/* {
 		reverse_proxy server:4000
 	}
