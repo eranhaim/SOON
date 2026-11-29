@@ -71,6 +71,13 @@
       "when": 1795615346180,
       "tag": "0009_google_calendar",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795981243964,
+      "tag": "0010_vendor_reported_payments",
+      "breakpoints": true
     }
   ]
 }

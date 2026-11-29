@@ -45,6 +45,7 @@ import {
 import { badRequest, conflict, isCheckViolation, isExclusionViolation, isUuid, notFound } from '../http';
 import { parseBody, requireOwnVendor } from '../session';
 import { dayBounds } from '../services/availability';
+import { paidOnToInstant, syncReportedPayment } from '../services/vendor-payments';
 import { unreadTotal } from './conversations';
 import { deleteCalendarEntry, syncCalendarEntry } from './google-calendar';
 
@@ -166,7 +167,11 @@ async function loadLead(vendorId: string, ownerUserId: string, id: string): Prom
       .from(lead)
       .leftJoin(vendorPackage, eq(vendorPackage.id, lead.packageId))
       .where(eq(lead.id, id)),
-    db.select().from(leadPayment).where(eq(leadPayment.leadId, id)).orderBy(sql`${leadPayment.dueDate} asc nulls last`),
+    db
+      .select()
+      .from(leadPayment)
+      .where(eq(leadPayment.leadId, id))
+      .orderBy(sql`coalesce(${leadPayment.dueDate}, ${leadPayment.paidAt}::date) asc nulls last`),
     listEntries(vendorId, eq(availabilityEntry.leadId, id)),
   ]);
   return {
@@ -183,6 +188,7 @@ async function loadLead(vendorId: string, ownerUserId: string, id: string): Prom
       amountAgorot: p.amountAgorot,
       dueDate: p.dueDate,
       paidAt: p.paidAt?.toISOString() ?? null,
+      note: p.note,
     })),
     calendar,
   };
@@ -366,6 +372,7 @@ export async function crmRoutes(app: FastifyInstance) {
   });
 
   // ----- client payments -----
+  // A paid payment on a registered couple's lead also updates the couple's budget (services/vendor-payments.ts).
   app.post<{ Params: { id: string } }>('/api/leads/:id/payments', async (request, reply) => {
     const ctx = await requireOwnVendor(request, reply);
     if (!ctx) return;
@@ -373,12 +380,19 @@ export async function crmRoutes(app: FastifyInstance) {
     if (!current) return notFound(reply);
     const b = await parseBody(leadPaymentInputSchema, request.body, reply);
     if (!b) return;
-    await db.insert(leadPayment).values({
-      leadId: current.id,
-      title: b.title,
-      amountAgorot: b.amount,
-      dueDate: b.dueDate ?? null,
-      paidAt: b.paid ? new Date() : null,
+    await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(leadPayment)
+        .values({
+          leadId: current.id,
+          title: b.title,
+          amountAgorot: b.amount,
+          dueDate: b.dueDate ?? null,
+          paidAt: b.paidOn ? paidOnToInstant(b.paidOn) : b.paid ? new Date() : null,
+          note: b.note ?? null,
+        })
+        .returning({ id: leadPayment.id });
+      await syncReportedPayment(tx, row!.id);
     });
     return reply.status(201).send(await loadLead(ctx.vendor.id, ctx.user.id, current.id));
   });
@@ -395,12 +409,18 @@ export async function crmRoutes(app: FastifyInstance) {
     if (b.amount !== undefined) set.amountAgorot = b.amount;
     if (b.dueDate !== undefined) set.dueDate = b.dueDate;
     if (b.paid !== undefined) set.paidAt = b.paid ? new Date() : null;
-    const [row] = await db
-      .update(leadPayment)
-      .set(set)
-      .where(and(eq(leadPayment.id, request.params.pid), eq(leadPayment.leadId, current.id)))
-      .returning({ id: leadPayment.id });
-    if (!row) return notFound(reply);
+    if (b.paidOn !== undefined) set.paidAt = b.paidOn ? paidOnToInstant(b.paidOn) : null;
+    if (b.note !== undefined) set.note = b.note;
+    const found = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(leadPayment)
+        .set(set)
+        .where(and(eq(leadPayment.id, request.params.pid), eq(leadPayment.leadId, current.id)))
+        .returning({ id: leadPayment.id });
+      if (row) await syncReportedPayment(tx, row.id);
+      return Boolean(row);
+    });
+    if (!found) return notFound(reply);
     return loadLead(ctx.vendor.id, ctx.user.id, current.id);
   });
 
@@ -409,6 +429,7 @@ export async function crmRoutes(app: FastifyInstance) {
     if (!ctx) return;
     const current = await ownLead(ctx.vendor.id, request.params.id);
     if (!current || !isUuid(request.params.pid)) return notFound(reply);
+    // The couple's mirror goes with it (wedding_payment.lead_payment_id cascades).
     await db.delete(leadPayment).where(and(eq(leadPayment.id, request.params.pid), eq(leadPayment.leadId, current.id)));
     return loadLead(ctx.vendor.id, ctx.user.id, current.id);
   });

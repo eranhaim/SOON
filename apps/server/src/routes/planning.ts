@@ -29,7 +29,7 @@ import {
 } from '@soon/shared';
 
 import { db } from '../db';
-import { availabilityEntry, budgetItem, guest, task, vendor, wedding, weddingEvent, weddingPayment } from '../db/schema';
+import { availabilityEntry, budgetItem, guest, lead, leadPayment, task, vendor, wedding, weddingEvent, weddingPayment } from '../db/schema';
 import { badRequest, conflict, isCheckViolation, isUniqueViolation, isUuid, notFound } from '../http';
 import { parseBody, requireWedding } from '../session';
 
@@ -71,18 +71,24 @@ const toGuestDTO = (g: GuestRow): GuestDTO => ({
   notes: g.notes,
 });
 
-const toPaymentDTO = (p: PaymentRow): WeddingPaymentDTO => ({
+const toPaymentDTO = (p: PaymentRow, reportedBy: string | null, note: string | null): WeddingPaymentDTO => ({
   id: p.id,
   budgetItemId: p.budgetItemId,
   title: p.title,
   amountAgorot: p.amountAgorot,
   dueDate: p.dueDate,
   paidAt: p.paidAt?.toISOString() ?? null,
+  reportedBy,
+  note,
 });
+
+const REPORTED_LOCKED = 'את התשלום הזה דיווח הספק. רק הספק יכול לשנות או למחוק אותו.';
 
 // ---------- generic wedding-scoped collection ----------
 
 type ScopedTable = typeof task | typeof guest | typeof weddingEvent | typeof budgetItem | typeof weddingPayment;
+
+type Lock = { where: SQL; message: string };
 
 type CollectionOpts<C extends z.ZodType, U extends z.ZodType> = {
   path: string;
@@ -100,11 +106,22 @@ type CollectionOpts<C extends z.ZodType, U extends z.ZodType> = {
   respond: (weddingId: string) => Promise<unknown>;
   /** Message when a unique rule is broken (409). */
   uniqueMessage?: string;
+  /** Rows the couple may not change (PATCH) / delete (DELETE): 400 with `message`. */
+  lockedUpdate?: Lock;
+  lockedDelete?: Lock;
 };
 
 /** POST, PATCH /:id and DELETE /:id for a table keyed by (id, wedding_id). */
 function weddingCollection<C extends z.ZodType, U extends z.ZodType>(app: FastifyInstance, o: CollectionOpts<C, U>) {
   const t = o.table as typeof task; // the shared columns (id, weddingId) are identical across tables
+  const own = (id: string, weddingId: string, lock?: Lock) =>
+    and(eq(t.id, id), eq(t.weddingId, weddingId), lock ? sql`not (${lock.where})` : undefined);
+
+  /** Nothing matched: a locked row (400) or no such row (404). */
+  async function missing(reply: FastifyReply, id: string, weddingId: string, lock?: Lock) {
+    if (lock && (await db.$count(t, and(eq(t.id, id), eq(t.weddingId, weddingId))))) return badRequest(reply, lock.message);
+    return notFound(reply);
+  }
 
   async function write(reply: FastifyReply, run: () => Promise<unknown>) {
     try {
@@ -145,9 +162,9 @@ function weddingCollection<C extends z.ZodType, U extends z.ZodType>(app: Fastif
         const [updated] = await db
           .update(t)
           .set(row)
-          .where(and(eq(t.id, request.params.id), eq(t.weddingId, ctx.wedding.id)))
+          .where(own(request.params.id, ctx.wedding.id, o.lockedUpdate))
           .returning({ id: t.id });
-        if (!updated) return notFound(reply);
+        if (!updated) return missing(reply, request.params.id, ctx.wedding.id, o.lockedUpdate);
       }
       return o.respond(ctx.wedding.id);
     });
@@ -157,11 +174,8 @@ function weddingCollection<C extends z.ZodType, U extends z.ZodType>(app: Fastif
     const ctx = await requireWedding(request, reply);
     if (!ctx) return;
     if (!isUuid(request.params.id)) return notFound(reply);
-    const [removed] = await db
-      .delete(t)
-      .where(and(eq(t.id, request.params.id), eq(t.weddingId, ctx.wedding.id)))
-      .returning({ id: t.id });
-    if (!removed) return notFound(reply);
+    const [removed] = await db.delete(t).where(own(request.params.id, ctx.wedding.id, o.lockedDelete)).returning({ id: t.id });
+    if (!removed) return missing(reply, request.params.id, ctx.wedding.id, o.lockedDelete);
     return o.respond(ctx.wedding.id);
   });
 }
@@ -246,10 +260,17 @@ export async function loadBudget(weddingId: string, totalAgorot: number | null):
       .where(eq(budgetItem.weddingId, weddingId))
       .orderBy(asc(budgetItem.createdAt)),
     db
-      .select()
+      .select({ p: weddingPayment, reportedBy: vendor.businessName, note: leadPayment.note })
       .from(weddingPayment)
+      .leftJoin(leadPayment, eq(leadPayment.id, weddingPayment.leadPaymentId))
+      .leftJoin(lead, eq(lead.id, leadPayment.leadId))
+      .leftJoin(vendor, eq(vendor.id, lead.vendorId))
       .where(eq(weddingPayment.weddingId, weddingId))
-      .orderBy(sql`${weddingPayment.paidAt} is not null`, sql`${weddingPayment.dueDate} asc nulls last`),
+      .orderBy(
+        sql`${weddingPayment.paidAt} is not null`,
+        sql`${weddingPayment.dueDate} asc nulls last`,
+        sql`${weddingPayment.paidAt} desc`,
+      ),
     db
       .select({ id: weddingPayment.budgetItemId, paid: sql<number>`sum(${weddingPayment.amountAgorot})::int` })
       .from(weddingPayment)
@@ -274,7 +295,7 @@ export async function loadBudget(weddingId: string, totalAgorot: number | null):
     committedAgorot: dto.reduce((s, i) => s + (i.actualAgorot ?? 0), 0),
     paidAgorot: [...paidMap.values()].reduce((s, v) => s + v, 0),
     items: dto,
-    payments: payments.map(toPaymentDTO),
+    payments: payments.map((r) => toPaymentDTO(r.p, r.reportedBy, r.note)),
   };
 }
 
@@ -325,6 +346,11 @@ export async function planningRoutes(app: FastifyInstance) {
     max: 200,
     respond: respondBudget,
     uniqueMessage: 'כבר יש שורת תקציב לקטגוריה הזו. ערכו את השורה הקיימת.',
+    // Deleting the line would also delete the payments its vendor reported.
+    lockedDelete: {
+      where: sql`exists (select 1 from ${weddingPayment} where ${weddingPayment.budgetItemId} = ${budgetItem.id} and ${weddingPayment.leadPaymentId} is not null)`,
+      message: 'בשורה הזו יש תשלומים שהספק דיווח, ולכן אי אפשר למחוק אותה.',
+    },
     toRow: async (b: Partial<z.infer<typeof budgetItemUpdateSchema>>, { reply }) => {
       if (!(await vendorExists(b.vendorId))) return (await badRequest(reply, 'Unknown vendor', 'vendorId'), null);
       return pick(b, {
@@ -346,6 +372,8 @@ export async function planningRoutes(app: FastifyInstance) {
     updateSchema: weddingPaymentUpdateSchema,
     max: 500,
     respond: respondBudget,
+    lockedUpdate: { where: isNotNull(weddingPayment.leadPaymentId), message: REPORTED_LOCKED },
+    lockedDelete: { where: isNotNull(weddingPayment.leadPaymentId), message: REPORTED_LOCKED },
     toRow: async (b: Partial<z.infer<typeof weddingPaymentUpdateSchema>>, { weddingId, reply }) => {
       if (b.budgetItemId) {
         const owned = await db.$count(budgetItem, and(eq(budgetItem.id, b.budgetItemId), eq(budgetItem.weddingId, weddingId)));

@@ -1,0 +1,3 @@
+ALTER TABLE "wedding_payment" ADD COLUMN "lead_payment_id" uuid;--> statement-breakpoint
+ALTER TABLE "wedding_payment" ADD CONSTRAINT "wedding_payment_lead_payment_id_lead_payment_id_fk" FOREIGN KEY ("lead_payment_id") REFERENCES "public"."lead_payment"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "wedding_payment" ADD CONSTRAINT "wedding_payment_lead_payment_id_unique" UNIQUE("lead_payment_id");

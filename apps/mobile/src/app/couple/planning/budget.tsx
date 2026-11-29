@@ -27,14 +27,17 @@ import { Segmented } from '@/components/Segmented';
 import { Chip, ChipGroup, IconButton } from '@/components/ui';
 import { errorMessage } from '@/lib/api';
 import { confirm } from '@/lib/confirm';
-import { formatDayShort } from '@/lib/dates';
+import { formatDate, formatDayShort } from '@/lib/dates';
 import { keys, useApiMutation, useApiQuery } from '@/lib/query';
 import { colors, fonts, hairline, radius, shadow, space } from '@/theme/tokens';
 
 type ItemDraft = { id?: string; category: string; title: string; vendorName: string; planned: string; actual: string; notes: string };
 type PayDraft = { id?: string; budgetItemId: string | null; title: string; amount: string; dueDate: string | null; paid: boolean };
 
-/** Budget (spec §7.2): Budget / Actual / Paid / Remaining per category, payments with due dates. */
+/**
+ * Budget (spec §7.2): planned / agreed ("סוכם") / paid ("שולם") / remaining per category, payments
+ * with due dates. Paid is the sum of paid payments, including the ones a vendor reported.
+ */
 export default function Budget() {
   const params = useLocalSearchParams<{ tab?: string }>();
   const [tab, setTab] = useState<'budget' | 'payments'>(params.tab === 'payments' ? 'payments' : 'budget');
@@ -125,11 +128,14 @@ export default function Budget() {
           <ProgressBar value={b.committedAgorot / total} color={over ? colors.inverse : colors.goldLight} track="rgba(255,255,255,0.18)" height={5} />
         ) : null}
         <View style={styles.sumRow}>
-          <Sum label="הוצאנו" value={formatAgorot(b.committedAgorot)} danger={over} />
+          <Sum label="סוכם עם ספקים" value={formatAgorot(b.committedAgorot)} danger={over} />
           <Sum label="שולם" value={formatAgorot(b.paidAgorot)} />
           <Sum label={over ? 'חריגה' : 'נותר בתקציב'} value={total != null ? formatAgorot(Math.abs(total - b.committedAgorot)) : '—'} danger={over} />
-          <Sum label="נותר לתשלום" value={formatAgorot(b.committedAgorot - b.paidAgorot)} />
+          <Sum label="נותר לתשלום" value={formatAgorot(Math.max(0, b.committedAgorot - b.paidAgorot))} />
         </View>
+        <Text variant="caption" color="rgba(255,255,255,0.7)">
+          ״סוכם״ הוא המחיר שסגרתם עם הספקים. ״שולם״ הוא הכסף שכבר העברתם להם.
+        </Text>
         {!total ? (
           <Text variant="caption" color="rgba(255,255,255,0.7)">
             הגדירו תקציב כולל (לחצו על ״עריכה״) כדי לראות יתרות וחריגות.
@@ -159,6 +165,7 @@ export default function Budget() {
             const planned = i.plannedAgorot ?? 0;
             const itemOver = planned > 0 && spent > planned;
             const left = Math.max(0, spent - i.paidAgorot);
+            const reported = b.payments.filter((p) => p.budgetItemId === i.id && p.reportedBy).reduce((s, p) => s + p.amountAgorot, 0);
             return (
               <Reveal key={i.id} index={n}>
                 <PressableScale scaleTo={0.98} onPress={() => editItem(i)} style={styles.itemCard}>
@@ -169,12 +176,25 @@ export default function Budget() {
                         {[budgetCategoryLabel(i.category), i.vendorName].filter(Boolean).join(' · ')}
                       </Text>
                     </View>
-                    <Text style={[styles.itemNum, itemOver && { color: colors.danger }]}>{formatAgorot(spent)}</Text>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text variant="caption" color={colors.inkMuted}>
+                        סוכם
+                      </Text>
+                      <Text style={[styles.itemNum, itemOver && { color: colors.danger }]}>{formatAgorot(spent)}</Text>
+                    </View>
                   </View>
                   <ProgressBar value={planned ? spent / planned : spent ? 1 : 0} color={itemOver ? colors.danger : colors.accent} />
                   <Text variant="caption" color={colors.inkSoft}>
-                    {`תקציב ${formatAgorot(planned)} · שולם ${formatAgorot(i.paidAgorot)} · נותר ${formatAgorot(left)}`}
+                    {`תכנון ${formatAgorot(planned)} · שולם ${formatAgorot(i.paidAgorot)} · נותר לתשלום ${formatAgorot(left)}`}
                   </Text>
+                  {reported ? (
+                    <View style={styles.reported}>
+                      <Feather name="check-circle" size={12} color={colors.success} />
+                      <Text variant="caption" color={colors.success}>
+                        {`${formatAgorot(reported)} דווחו על ידי הספק`}
+                      </Text>
+                    </View>
+                  ) : null}
                 </PressableScale>
               </Reveal>
             );
@@ -185,28 +205,42 @@ export default function Budget() {
           {b.payments.length === 0 ? <Text color={colors.inkSoft}>הוסיפו תשלומים עם תאריך יעד כדי לקבל תזכורת.</Text> : null}
           {b.payments.map((p) => {
             const late = !p.paidAt && p.dueDate != null && p.dueDate < today;
+            // Reported by the vendor: read-only here, the vendor changes it in their CRM.
+            const reported = p.reportedBy != null;
             return (
               <View key={p.id} style={styles.row}>
                 <Pressable
                   accessibilityRole="checkbox"
-                  accessibilityState={{ checked: Boolean(p.paidAt) }}
+                  accessibilityState={{ checked: Boolean(p.paidAt), disabled: reported }}
                   accessibilityLabel={`${p.title} שולם`}
+                  disabled={reported}
                   onPress={() => m.mutate({ path: `/api/planning/budget/payments/${p.id}`, method: 'PATCH', json: { paid: !p.paidAt } })}
                   style={[styles.check, p.paidAt && styles.checkOn]}>
                   {p.paidAt ? <Feather name="check" size={14} color={colors.inverse} /> : null}
                 </Pressable>
-                <Pressable style={{ flex: 1, gap: 2 }} onPress={() => editPay(p)}>
-                  <Text variant="body">{p.title}</Text>
-                  <Text variant="caption" color={late ? colors.danger : colors.inkMuted}>
-                    {p.paidAt ? 'שולם' : p.dueDate ? `${late ? 'באיחור · ' : ''}${formatDayShort(p.dueDate)}` : 'ללא תאריך'}
+                <Pressable style={{ flex: 1, gap: 2 }} disabled={reported} onPress={() => editPay(p)}>
+                  <Text variant="body">{reported ? `${p.title} · ${p.reportedBy}` : p.title}</Text>
+                  <Text variant="caption" color={late ? colors.danger : reported ? colors.success : colors.inkMuted}>
+                    {reported
+                      ? `דווח על ידי הספק · שולם ב־${formatDate(p.paidAt)}`
+                      : p.paidAt
+                        ? 'שולם'
+                        : p.dueDate
+                          ? `${late ? 'באיחור · ' : ''}${formatDayShort(p.dueDate)}`
+                          : 'ללא תאריך'}
                   </Text>
+                  {p.note ? (
+                    <Text variant="caption" color={colors.inkSoft}>
+                      {p.note}
+                    </Text>
+                  ) : null}
                 </Pressable>
                 <Text variant="body">{formatAgorot(p.amountAgorot)}</Text>
               </View>
             );
           })}
           <Text variant="caption" color={colors.inkMuted} style={{ marginTop: space.md }}>
-            תשלום מסומן כ״שולם״ רק כשאתם מאשרים זאת.
+            תשלום מסומן כ״שולם״ רק כשאתם מאשרים זאת, או כשהספק מדווח שקיבל אותו.
           </Text>
         </View>
       )}
@@ -309,9 +343,12 @@ export default function Budget() {
                 <TextField label="תכנון (₪)" ltr keyboardType="number-pad" value={item.planned} onChangeText={(planned) => setItem({ ...item, planned })} />
               </View>
               <View style={{ flex: 1 }}>
-                <TextField label="בפועל / סוכם (₪)" ltr keyboardType="number-pad" value={item.actual} onChangeText={(actual) => setItem({ ...item, actual })} />
+                <TextField label="סוכם עם הספק (₪)" ltr keyboardType="number-pad" value={item.actual} onChangeText={(actual) => setItem({ ...item, actual })} />
               </View>
             </View>
+            <Text variant="caption" color={colors.inkMuted}>
+              ״סוכם״ הוא המחיר הסופי שסגרתם. את מה ששילמתם רושמים בלשונית ״תשלומים״.
+            </Text>
             <TextField label="הערות" value={item.notes} onChangeText={(notes) => setItem({ ...item, notes })} multiline />
             {error ? <Text variant="bodySmall" color={colors.danger}>{error}</Text> : null}
           </>
@@ -414,4 +451,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, borderBottomWidth: hairline, borderBottomColor: colors.line },
   check: { width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, borderColor: colors.stoneDeep, alignItems: 'center', justifyContent: 'center' },
   checkOn: { backgroundColor: colors.success, borderColor: colors.success },
+  reported: { flexDirection: 'row', alignItems: 'center', gap: 4 },
 });

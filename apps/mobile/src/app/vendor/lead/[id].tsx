@@ -1,31 +1,49 @@
 import Feather from '@expo/vector-icons/Feather';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import {
+  agorotToShekelsInput,
   formatAgorot,
+  isoDateOf,
   LEAD_PIPELINE,
   LEAD_STATUS_LABELS,
+  shekelsToAgorot,
+  todayIso,
   type LeadDetailDTO,
+  type LeadPaymentDTO,
   type LeadStatus,
 } from '@soon/shared';
 
 import { Button } from '@/components/Button';
+import { DateField } from '@/components/DateField';
 import { ProgressBar } from '@/components/Progress';
 import { Loading, Screen } from '@/components/Screen';
+import { Sheet } from '@/components/Sheet';
 import { Text } from '@/components/Text';
-import { Card, Chip, Divider, SectionTitle } from '@/components/ui';
-import { formatDateTime, formatDay } from '@/lib/dates';
+import { TextField } from '@/components/TextField';
+import { Card, Chip, ChipGroup, Divider, SectionTitle } from '@/components/ui';
+import { errorMessage } from '@/lib/api';
+import { confirm } from '@/lib/confirm';
+import { formatDate, formatDateTime, formatDay } from '@/lib/dates';
 import { keys, useApiMutation, useApiQuery } from '@/lib/query';
 import { colors, fonts, radius, space } from '@/theme/tokens';
 
 const SIDE_EXITS: LeadStatus[] = ['pending', 'lost', 'cancelled'];
+/** What the couple paid: a deposit or a (further) payment. */
+const PAYMENT_TITLES = ['מקדמה', 'תשלום'];
+
+type PayDraft = { id?: string; title: string; amount: string; paidOn: string | null; note: string };
 
 /** One client in the CRM (spec §10): stage, event details, payments, next step, chat. */
 export default function LeadDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useApiQuery<LeadDetailDTO>(keys.lead(id), `/api/leads/${id}`);
   const update = useApiMutation<LeadDetailDTO>({ setData: keys.lead(id), invalidate: [keys.leads, keys.dashboard, keys.calendar] });
+  const savePay = useApiMutation<LeadDetailDTO>({ setData: keys.lead(id), invalidate: [keys.dashboard, keys.calendar, keys.financeAll] });
+  const [pay, setPay] = useState<PayDraft | null>(null);
+  const [error, setError] = useState<string>();
 
   if (q.isPending || !q.data) return <Loading />;
   const l = q.data;
@@ -34,6 +52,25 @@ export default function LeadDetail() {
   const stageIndex = LEAD_PIPELINE.indexOf(l.status);
 
   const setStatus = (status: LeadStatus) => update.mutate({ path: `/api/leads/${id}`, method: 'PATCH', json: { status } });
+
+  const editPay = (p?: LeadPaymentDTO) => {
+    setError(undefined);
+    setPay(
+      p
+        ? { id: p.id, title: p.title, amount: agorotToShekelsInput(p.amountAgorot), paidOn: p.paidAt ? isoDateOf(p.paidAt) : null, note: p.note ?? '' }
+        : { title: PAYMENT_TITLES[0]!, amount: '', paidOn: todayIso(), note: '' },
+    );
+  };
+
+  async function runPay(input: Parameters<typeof savePay.mutateAsync>[0]) {
+    setError(undefined);
+    try {
+      await savePay.mutateAsync(input);
+      setPay(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
   return (
     <Screen back backTo="/vendor/leads" title={l.clientName} subtitle={l.source === 'app' ? 'פנייה דרך SOON' : 'ליד שהוזן ידנית'}>
@@ -89,16 +126,32 @@ export default function LeadDetail() {
         </View>
         {total ? <ProgressBar value={paid / total} color={colors.success} /> : null}
         {l.payments.map((p) => (
-          <View key={p.id} style={styles.payment}>
+          <Pressable
+            key={p.id}
+            accessibilityRole="button"
+            accessibilityLabel={`עריכת ${p.title}`}
+            onPress={() => editPay(p)}
+            style={styles.payment}>
             <Feather name={p.paidAt ? 'check-circle' : 'circle'} size={16} color={p.paidAt ? colors.success : colors.stoneDeep} />
-            <Text variant="bodySmall" style={{ flex: 1 }}>
-              {p.title}
-            </Text>
+            <View style={{ flex: 1 }}>
+              <Text variant="bodySmall">{p.title}</Text>
+              <Text variant="caption" color={colors.inkMuted}>
+                {[p.paidAt ? `שולם ב־${formatDate(p.paidAt)}` : p.dueDate ? `לתשלום עד ${formatDay(p.dueDate)}` : 'טרם שולם', p.note]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </View>
             <Text variant="bodySmall" color={colors.inkSoft}>
               {formatAgorot(p.amountAgorot)}
             </Text>
-          </View>
+          </Pressable>
         ))}
+        <Button label="דיווח על תשלום מהלקוח" icon="plus" variant="outline" onPress={() => editPay()} />
+        {l.weddingId ? (
+          <Text variant="caption" color={colors.inkMuted}>
+            הזוג רשום ב־SOON: כל תשלום שתדווחו יופיע אצלם בתקציב, בשורה של העסק שלכם.
+          </Text>
+        ) : null}
       </Card>
 
       {/* Contact */}
@@ -129,6 +182,69 @@ export default function LeadDetail() {
           </Text>
         </Card>
       ) : null}
+
+      <Sheet
+        visible={pay != null}
+        onClose={() => setPay(null)}
+        eyebrow={l.clientName}
+        title={pay?.id ? 'עריכת תשלום' : 'דיווח על תשלום'}
+        footer={
+          <>
+            {pay?.id ? (
+              <Button
+                variant="ghost"
+                label="מחיקה"
+                style={{ flex: 1 }}
+                onPress={async () => {
+                  if (await confirm('מחיקת תשלום', `${pay.title} · ₪${pay.amount}`, 'מחיקה')) {
+                    await runPay({ path: `/api/leads/${id}/payments/${pay.id}`, method: 'DELETE' });
+                  }
+                }}
+              />
+            ) : null}
+            <Button
+              label="שמירה"
+              loading={savePay.isPending}
+              style={{ flex: 2 }}
+              onPress={() => {
+                const amount = shekelsToAgorot(pay?.amount ?? '');
+                if (!pay?.title.trim() || !amount) return setError('נא למלא סכום');
+                const json = { title: pay.title, amount, paidOn: pay.paidOn, note: pay.note.trim() || null };
+                void runPay(
+                  pay.id ? { path: `/api/leads/${id}/payments/${pay.id}`, method: 'PATCH', json } : { path: `/api/leads/${id}/payments`, json },
+                );
+              }}
+            />
+          </>
+        }>
+        {pay ? (
+          <>
+            <ChipGroup>
+              {[...PAYMENT_TITLES, ...(PAYMENT_TITLES.includes(pay.title) ? [] : [pay.title])].map((t) => (
+                <Chip key={t} label={t} selected={pay.title === t} onPress={() => setPay({ ...pay, title: t })} />
+              ))}
+            </ChipGroup>
+            <TextField label="סכום ששולם (₪)" ltr keyboardType="number-pad" value={pay.amount} onChangeText={(amount) => setPay({ ...pay, amount })} />
+            <DateField label="תאריך התשלום" value={pay.paidOn} onChange={(paidOn) => setPay({ ...pay, paidOn })} clearable />
+            {!pay.paidOn ? (
+              <Text variant="caption" color={colors.inkMuted}>
+                בלי תאריך התשלום נשמר כ״טרם שולם״ ולא נספר כהכנסה.
+              </Text>
+            ) : null}
+            <TextField label="הערה (לא חובה)" value={pay.note} onChangeText={(note) => setPay({ ...pay, note })} multiline />
+            {l.weddingId ? (
+              <Text variant="caption" color={colors.inkMuted}>
+                הזוג יראו את התשלום בתקציב שלהם, עם ציון שדיווחתם עליו.
+              </Text>
+            ) : null}
+            {error ? (
+              <Text variant="bodySmall" color={colors.danger}>
+                {error}
+              </Text>
+            ) : null}
+          </>
+        ) : null}
+      </Sheet>
     </Screen>
   );
 }

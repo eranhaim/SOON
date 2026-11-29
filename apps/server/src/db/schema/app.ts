@@ -522,6 +522,8 @@ export const adminAction = pgTable(
 /**
  * Payments a vendor records against a client (deposit, balance...), paid in or outside the app.
  * `paid_at` is only ever set by an explicit user action (spec §13: never from an AI guess).
+ * A paid one on a lead of a registered couple is mirrored into the couple's budget
+ * (wedding_payment.lead_payment_id, services/vendor-payments.ts).
  */
 export const leadPayment = pgTable(
   'lead_payment',
@@ -578,7 +580,10 @@ export const budgetItem = pgTable(
     vendorId: uuid('vendor_id').references(() => vendor.id, { onDelete: 'set null' }),
     vendorName: text('vendor_name'),
     plannedAgorot: integer('planned_agorot'),
-    /** What was actually agreed (the commitment). */
+    /**
+     * The price agreed with the vendor (the commitment, "סוכם"). Not money paid: that is the sum
+     * of the line's paid wedding_payment rows ("שולם").
+     */
     actualAgorot: integer('actual_agorot'),
     notes: text('notes'),
     ...timestamps,
@@ -603,6 +608,14 @@ export const weddingPayment = pgTable(
     amountAgorot: integer('amount_agorot').notNull(),
     dueDate: date('due_date'),
     paidAt: timestamp('paid_at', { withTimezone: true }),
+    /**
+     * Set when the vendor reported this payment from their CRM (services/vendor-payments.ts).
+     * The vendor's lead_payment is the source of truth (amount, date, note): the couple cannot
+     * edit this row, and it goes away with the vendor's record.
+     */
+    leadPaymentId: uuid('lead_payment_id')
+      .unique()
+      .references(() => leadPayment.id, { onDelete: 'cascade' }),
     ...timestamps,
   },
   (t) => [
