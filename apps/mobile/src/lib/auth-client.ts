@@ -25,4 +25,24 @@ export const authClient = createAuthClient({
   ],
 });
 
+/**
+ * The admin panel's own session (server: adminAuth at /api/admin-auth, cookie prefix
+ * "soon-admin"). It lives next to the app session, so /admin and the couple / vendor app can be
+ * signed in at the same time without replacing each other.
+ */
+export const adminAuthClient = createAuthClient({
+  baseURL: API_URL,
+  basePath: '/api/admin-auth',
+  fetchOptions: { credentials: 'include' },
+  plugins: [
+    expoClient({ scheme: 'soon', storagePrefix: 'soon-admin', cookiePrefix: 'soon-admin', storage: SecureStore }),
+    inferAdditionalFields({
+      user: {
+        role: { type: 'string', required: false, input: false },
+        phone: { type: 'string', required: false, input: false },
+      },
+    }),
+  ],
+});
+
 export type SessionUser = typeof authClient.$Infer.Session.user & { role?: UserRole | null };

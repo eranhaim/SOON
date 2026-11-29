@@ -3,7 +3,7 @@ import { router, usePathname, type Href } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useSessionUser } from '@/lib/session';
+import { useAdminSession } from '@/lib/session';
 import { colors, fonts, hairline, radius, shadow, space } from '@/theme/tokens';
 
 import { Logo } from './Logo';
@@ -27,7 +27,7 @@ export function AdminBar() {
   const path = usePathname();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { user } = useSessionUser();
+  const { user } = useAdminSession();
   const wide = width >= 960;
 
   const nav = SECTIONS.map((s) => {
@@ -74,7 +74,7 @@ export function AdminBar() {
                 {user.email}
               </Text>
             ) : null}
-            <SignOutButton label={width >= 400} />
+            <SignOutButton admin label={width >= 400} />
           </View>
         </View>
 

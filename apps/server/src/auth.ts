@@ -122,3 +122,39 @@ export const auth = betterAuth({
 });
 
 export const enabledSocialProviders = Object.keys(socialProviders);
+
+/**
+ * The admin panel's own session: its own endpoint (/api/admin-auth) and cookie prefix, so an
+ * admin sign-in at /admin does not replace a couple / vendor session in the same browser, and
+ * the reverse. Password sign-in only (no sign-up), and only for admin accounts.
+ */
+export const adminAuth = betterAuth({
+  baseURL: env.BETTER_AUTH_URL,
+  basePath: '/api/admin-auth',
+  secret: env.BETTER_AUTH_SECRET,
+  database: drizzleAdapter(db, { provider: 'pg', schema }),
+  trustedOrigins: [APP_SCHEME, ...env.WEB_ORIGINS, ...(isDev ? ['exp://', 'exp://**'] : [])],
+  emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 6 },
+  user: {
+    additionalFields: {
+      role: { type: 'string', required: false, input: false },
+      phone: { type: 'string', required: false, input: false },
+      bannedAt: { type: 'date', required: false, input: false },
+    },
+  },
+  advanced: {
+    cookiePrefix: 'soon-admin',
+    ipAddress: { trustedProxies: ['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '::1/128', 'fc00::/7'] },
+  },
+  databaseHooks: {
+    session: {
+      create: {
+        before: async (s) => {
+          const [u] = await db.select({ role: schema.user.role, bannedAt: schema.user.bannedAt }).from(schema.user).where(eq(schema.user.id, s.userId));
+          if (u?.role !== 'admin' || u.bannedAt) return false;
+        },
+      },
+    },
+  },
+  plugins: [expo()],
+});

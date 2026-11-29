@@ -5,8 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ADMIN_LOGIN_EMAIL } from '@soon/shared';
 
-import { authClient } from '@/lib/auth-client';
-import { queryClient } from '@/lib/query';
+import { adminAuthClient } from '@/lib/auth-client';
 import { colors, hairline, radius, shadow, space } from '@/theme/tokens';
 
 import { Button } from './Button';
@@ -27,7 +26,7 @@ type Props = {
 /**
  * /admin when the visitor is not an admin: one password field for the built-in admin
  * account (ADMIN_LOGIN_EMAIL, password from the server's ADMIN_PASSWORD).
- * A successful sign-in replaces any couple / vendor session on this device.
+ * The admin session is separate: a couple / vendor session on this device stays signed in.
  */
 export function AdminLogin({ backTo, onSignedIn }: Props) {
   const [password, setPassword] = useState('');
@@ -38,15 +37,13 @@ export function AdminLogin({ backTo, onSignedIn }: Props) {
     if (!password || busy) return;
     setError(undefined);
     setBusy(true);
-    const { error: err } = await authClient.signIn.email({ email: ADMIN_LOGIN_EMAIL, password });
+    const { error: err } = await adminAuthClient.signIn.email({ email: ADMIN_LOGIN_EMAIL, password });
     if (err) {
       setBusy(false);
       setError(err.status === 429 ? TOO_MANY : WRONG);
       return;
     }
     setPassword('');
-    // Drop data cached for a previous (couple / vendor) session.
-    queryClient.clear();
     await onSignedIn();
     setBusy(false);
   }

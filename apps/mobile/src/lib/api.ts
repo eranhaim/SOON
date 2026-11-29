@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-import { authClient } from './auth-client';
+import { adminAuthClient, authClient } from './auth-client';
 import { API_URL } from './config';
 
 export class ApiError extends Error {
@@ -21,7 +21,10 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   const h = new Headers(headers);
   if (json !== undefined) h.set('Content-Type', 'application/json');
   if (Platform.OS !== 'web') {
-    const cookie = await authClient.getCookie();
+    // The app session plus, on /api/admin calls and uploads, the admin panel's own session.
+    const cookies = [await authClient.getCookie()];
+    if (path.startsWith('/api/admin') || path.startsWith('/api/uploads')) cookies.push(await adminAuthClient.getCookie());
+    const cookie = cookies.filter(Boolean).join('; ');
     if (cookie) h.set('Cookie', cookie);
   }
   const res = await fetch(`${API_URL}${path}`, {

@@ -5,7 +5,7 @@ import type { z } from 'zod';
 
 import type { UserRole } from '@soon/shared';
 
-import { auth } from './auth';
+import { adminAuth, auth } from './auth';
 import { db } from './db';
 import { vendor, wedding, weddingMember } from './db/schema';
 
@@ -76,10 +76,17 @@ export async function parseBody<S extends z.ZodType>(
   return parsed.data;
 }
 
-/** Signed-in admin. Sends 401/403 and returns null otherwise. */
+/**
+ * Signed-in admin, from the admin panel's own session (adminAuth), never the app session.
+ * Sends 401/403 and returns null otherwise.
+ */
 export async function requireAdmin(request: FastifyRequest, reply: FastifyReply) {
-  const user = await requireUser(request, reply);
-  if (!user) return null;
+  const session = await adminAuth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+  const user = (session?.user as SessionUser | undefined) ?? null;
+  if (!user || user.bannedAt) {
+    await reply.status(401).send({ error: 'Not signed in' });
+    return null;
+  }
   if (user.role !== 'admin') {
     await reply.status(403).send({ error: 'Admin only' });
     return null;

@@ -3,7 +3,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import { sql } from 'drizzle-orm';
 import Fastify from 'fastify';
 
-import { auth, enabledSocialProviders } from './auth';
+import { adminAuth, auth, enabledSocialProviders } from './auth';
 import { db } from './db';
 import { category } from './db/schema';
 import { env, isDev } from './env';
@@ -55,29 +55,32 @@ export async function buildApp() {
     maxAge: 86400,
   });
 
-  // ---- Better Auth: hand /api/auth/* to its Web-standard handler ----
-  app.route({
-    method: ['GET', 'POST'],
-    url: '/api/auth/*',
-    async handler(request, reply) {
-      try {
-        const url = new URL(request.url, `${request.protocol}://${request.headers.host}`);
-        const body = request.body;
-        const req = new Request(url.toString(), {
-          method: request.method,
-          headers: fromNodeHeaders(request.headers),
-          ...(body ? { body: JSON.stringify(body) } : {}),
-        });
-        const response = await auth.handler(req);
-        reply.status(response.status);
-        response.headers.forEach((value, key) => reply.header(key, value));
-        return reply.send(response.body ? await response.text() : null);
-      } catch (err) {
-        request.log.error(err, 'auth handler failed');
-        return reply.status(500).send({ error: 'Internal authentication error' });
-      }
-    },
-  });
+  // ---- Better Auth: hand /api/auth/* (app) and /api/admin-auth/* (admin panel) to their
+  // Web-standard handlers ----
+  for (const [url, instance] of [['/api/auth/*', auth], ['/api/admin-auth/*', adminAuth]] as const) {
+    app.route({
+      method: ['GET', 'POST'],
+      url,
+      async handler(request, reply) {
+        try {
+          const full = new URL(request.url, `${request.protocol}://${request.headers.host}`);
+          const body = request.body;
+          const req = new Request(full.toString(), {
+            method: request.method,
+            headers: fromNodeHeaders(request.headers),
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          });
+          const response = await instance.handler(req);
+          reply.status(response.status);
+          response.headers.forEach((value, key) => reply.header(key, value));
+          return reply.send(response.body ? await response.text() : null);
+        } catch (err) {
+          request.log.error(err, 'auth handler failed');
+          return reply.status(500).send({ error: 'Internal authentication error' });
+        }
+      },
+    });
+  }
 
   await app.register(meRoutes);
   await app.register(uploadRoutes);

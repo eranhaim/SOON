@@ -15,7 +15,7 @@ import { api, errorMessage } from '@/lib/api';
 import { confirm, notify } from '@/lib/confirm';
 import { formatDate } from '@/lib/dates';
 import { useApiQuery } from '@/lib/query';
-import { useSessionUser } from '@/lib/session';
+import { useAdminSession } from '@/lib/session';
 import { pickImages, uploadImage } from '@/lib/upload';
 import { colors, fonts, hairline, space } from '@/theme/tokens';
 
@@ -31,7 +31,7 @@ const FILTERS: { key: Role | 'all'; label: string }[] = [
 /** All users: search, filter by role (admins tab), create accounts with a password, manage them. */
 export default function AdminUsers() {
   const qc = useQueryClient();
-  const { user: me } = useSessionUser();
+  const { user: me } = useAdminSession();
   const [filter, setFilter] = useState<Role | 'all'>('all');
   const [q, setQ] = useState('');
   const key = ['admin-users', filter, q.trim()];
