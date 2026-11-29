@@ -1,159 +1,85 @@
-import Feather from '@expo/vector-icons/Feather';
-import { router, useLocalSearchParams } from 'expo-router';
-import { Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { useState } from 'react';
+import { View } from 'react-native';
 
-import {
-  formatAgorot,
-  LEAD_PIPELINE,
-  LEAD_STATUS_LABELS,
-  type LeadDetailDTO,
-  type LeadStatus,
-} from '@soon/shared';
+import { LEAD_STATUS_LABELS, type LeadDetailDTO, type LeadStatus } from '@soon/shared';
 
 import { Button } from '@/components/Button';
-import { ProgressBar } from '@/components/Progress';
+import { LeadPaymentsSection } from '@/components/crm/LeadPayments';
+import { LeadActions, LeadCalendar, LeadDetails, LeadMeta, LeadNextStep, LeadNotes, LeadStage } from '@/components/crm/LeadSections';
+import { FirstMessageSheet, LeadEditSheet, NoteSheet } from '@/components/crm/LeadSheets';
+import { useLeadUpdate } from '@/components/crm/useLeadUpdate';
 import { Loading, Screen } from '@/components/Screen';
-import { Text } from '@/components/Text';
-import { Card, Chip, Divider, SectionTitle } from '@/components/ui';
-import { formatDateTime, formatDay } from '@/lib/dates';
-import { keys, useApiMutation, useApiQuery } from '@/lib/query';
-import { colors, fonts, radius, space } from '@/theme/tokens';
+import { api, errorMessage } from '@/lib/api';
+import { confirm, notify } from '@/lib/confirm';
+import { keys, useApiQuery } from '@/lib/query';
+import { space } from '@/theme/tokens';
 
-const SIDE_EXITS: LeadStatus[] = ['pending', 'lost', 'cancelled'];
-
-/** One client in the CRM (spec §10): stage, event details, payments, next step, chat. */
+/**
+ * One client (spec §10). Top to bottom: contact, what to do next, stage, event facts, calendar,
+ * payments, notes. Each block is its own component (components/crm) so blocks can be added or
+ * replaced without touching the others.
+ */
 export default function LeadDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useApiQuery<LeadDetailDTO>(keys.lead(id), `/api/leads/${id}`);
-  const update = useApiMutation<LeadDetailDTO>({ setData: keys.lead(id), invalidate: [keys.leads, keys.dashboard, keys.calendar] });
+  const update = useLeadUpdate(id);
+  const qc = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState<'add' | 'edit' | null>(null);
+  const [writing, setWriting] = useState(false);
 
   if (q.isPending || !q.data) return <Loading />;
   const l = q.data;
-  const paid = l.payments.filter((p) => p.paidAt).reduce((a, p) => a + p.amountAgorot, 0);
-  const total = l.quotedPriceAgorot ?? 0;
-  const stageIndex = LEAD_PIPELINE.indexOf(l.status);
 
-  const setStatus = (status: LeadStatus) => update.mutate({ path: `/api/leads/${id}`, method: 'PATCH', json: { status } });
+  const setStatus = (status: LeadStatus) =>
+    update.mutate(
+      { path: `/api/leads/${id}`, method: 'PATCH', json: { status } },
+      {
+        onSuccess: async (res) => {
+          // Just closed and no booked slot yet: offer to block the date (nothing is created without the vendor).
+          if (res.suggestCalendar && (await confirm('הלקוח נסגר', 'לסמן את התאריך כתפוס ביומן?', 'ליומן'))) {
+            router.push('/vendor/calendar' as Href);
+          }
+        },
+        onError: (e) => notify('השלב לא עודכן', errorMessage(e), 'error'),
+      },
+    );
+
+  async function remove() {
+    if (!(await confirm('מחיקת לקוח', `למחוק את ${l.clientName} מרשימת הלקוחות?`, 'מחיקה'))) return;
+    try {
+      await api(`/api/leads/${id}`, { method: 'DELETE' });
+      await Promise.all([qc.invalidateQueries({ queryKey: keys.leads }), qc.invalidateQueries({ queryKey: keys.dashboard })]);
+      router.replace('/vendor/leads' as Href);
+    } catch (e) {
+      notify('הלקוח לא נמחק', errorMessage(e), 'error');
+    }
+  }
+
+  const subtitle = [LEAD_STATUS_LABELS[l.status], l.couple?.handle ? `@${l.couple.handle}` : l.source === 'manual' ? 'לקוח חיצוני' : null]
+    .filter(Boolean)
+    .join('  ·  ');
 
   return (
-    <Screen back backTo="/vendor/leads" title={l.clientName} subtitle={l.source === 'app' ? 'פנייה דרך SOON' : 'ליד שהוזן ידנית'}>
-      {/* Stage */}
-      <Card>
-        <View style={styles.rowBetween}>
-          <Text variant="eyebrow" color={colors.gold}>
-            שלב
-          </Text>
-          <Text variant="label" color={colors.accent}>
-            {LEAD_STATUS_LABELS[l.status]}
-          </Text>
-        </View>
-        <ProgressBar value={stageIndex >= 0 ? (stageIndex + 1) / LEAD_PIPELINE.length : 0} />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
-          {[...LEAD_PIPELINE, ...SIDE_EXITS].map((s) => (
-            <Chip key={s} label={LEAD_STATUS_LABELS[s]} selected={l.status === s} onPress={() => setStatus(s)} />
-          ))}
-        </ScrollView>
-      </Card>
+    <Screen back backTo="/vendor/leads" title={l.clientName} subtitle={subtitle} refreshing={q.isRefetching} onRefresh={() => void q.refetch()}>
+      <LeadActions lead={l} onFirstMessage={() => setWriting(true)} onNote={() => setNote('add')} />
+      <LeadNextStep lead={l} />
+      <LeadStage lead={l} onChange={setStatus} busy={update.isPending} />
+      <LeadDetails lead={l} onEdit={() => setEditing(true)} />
+      <LeadCalendar lead={l} />
+      <LeadPaymentsSection lead={l} />
+      <LeadNotes lead={l} onAdd={() => setNote('add')} onEdit={() => setNote('edit')} />
 
-      {/* Event */}
-      <Card>
-        <SectionTitle>פרטי האירוע</SectionTitle>
-        <Info icon="calendar" label="תאריך" value={l.eventDate ? formatDay(l.eventDate) : 'לא נקבע'} />
-        <Info icon="map-pin" label="מקום" value={l.location ?? '—'} />
-        <Info icon="users" label="מוזמנים" value={l.guestCount ? String(l.guestCount) : '—'} />
-        {l.packageName ? <Info icon="package" label="חבילה" value={l.packageName} /> : null}
-        {l.nextAction ? (
-          <>
-            <Divider />
-            <Info icon="clock" label="הצעד הבא" value={`${l.nextAction}${l.nextActionAt ? ` · ${formatDateTime(l.nextActionAt)}` : ''}`} />
-          </>
-        ) : null}
-      </Card>
+      <View style={{ gap: space.sm }}>
+        <LeadMeta lead={l} />
+        {l.source === 'manual' ? <Button label="מחיקת הלקוח" variant="ghost" size="sm" icon="trash-2" onPress={() => void remove()} /> : null}
+      </View>
 
-      {/* Money */}
-      <Card>
-        <SectionTitle>תשלומים</SectionTitle>
-        <View style={styles.money}>
-          <View style={{ flex: 1 }}>
-            <Text variant="caption" color={colors.inkSoft}>
-              הצעת מחיר
-            </Text>
-            <Text style={styles.moneyNum}>{total ? formatAgorot(total) : '—'}</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text variant="caption" color={colors.inkSoft}>
-              שולם
-            </Text>
-            <Text style={[styles.moneyNum, { color: colors.success }]}>{formatAgorot(paid)}</Text>
-          </View>
-        </View>
-        {total ? <ProgressBar value={paid / total} color={colors.success} /> : null}
-        {l.payments.map((p) => (
-          <View key={p.id} style={styles.payment}>
-            <Feather name={p.paidAt ? 'check-circle' : 'circle'} size={16} color={p.paidAt ? colors.success : colors.stoneDeep} />
-            <Text variant="bodySmall" style={{ flex: 1 }}>
-              {p.title}
-            </Text>
-            <Text variant="bodySmall" color={colors.inkSoft}>
-              {formatAgorot(p.amountAgorot)}
-            </Text>
-          </View>
-        ))}
-      </Card>
-
-      {/* Contact */}
-      <Card tone="muted">
-        <SectionTitle>יצירת קשר</SectionTitle>
-        {l.clientPhone ? <Info icon="phone" label="טלפון" value={l.clientPhone} /> : null}
-        {l.clientEmail ? <Info icon="mail" label="אימייל" value={l.clientEmail} /> : null}
-        <View style={{ flexDirection: 'row', gap: space.sm }}>
-          {l.conversationId ? (
-            <Button
-              label="לשיחה"
-              icon="message-circle"
-              style={{ flex: 1 }}
-              onPress={() => router.push({ pathname: '/messages/[id]', params: { id: l.conversationId! } })}
-            />
-          ) : null}
-          {l.clientPhone ? (
-            <Button label="חיוג" icon="phone" variant="outline" style={{ flex: 1 }} onPress={() => Linking.openURL(`tel:${l.clientPhone}`)} />
-          ) : null}
-        </View>
-      </Card>
-
-      {l.notes ? (
-        <Card tone="muted">
-          <SectionTitle>הערות</SectionTitle>
-          <Text variant="bodySmall" color={colors.inkSoft}>
-            {l.notes}
-          </Text>
-        </Card>
-      ) : null}
+      {editing ? <LeadEditSheet lead={l} visible onClose={() => setEditing(false)} /> : null}
+      {note ? <NoteSheet lead={l} mode={note} onClose={() => setNote(null)} /> : null}
+      {l.weddingId && !l.conversationId ? <FirstMessageSheet weddingId={l.weddingId} visible={writing} onClose={() => setWriting(false)} /> : null}
     </Screen>
   );
 }
-
-function Info({ icon, label, value }: { icon: 'calendar' | 'map-pin' | 'users' | 'package' | 'clock' | 'phone' | 'mail'; label: string; value: string }) {
-  return (
-    <View style={styles.info}>
-      <View style={styles.infoIcon}>
-        <Feather name={icon} size={14} color={colors.gold} />
-      </View>
-      <Text variant="bodySmall" color={colors.inkSoft} style={{ width: 72 }}>
-        {label}
-      </Text>
-      <Text variant="bodySmall" style={{ flex: 1, fontFamily: fonts.bodyMedium }}>
-        {value}
-      </Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  info: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  infoIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.goldSoft, alignItems: 'center', justifyContent: 'center' },
-  money: { flexDirection: 'row', gap: space.md },
-  moneyNum: { fontFamily: fonts.display, fontSize: 24, lineHeight: 32, color: colors.ink },
-  payment: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 4, borderRadius: radius.sm },
-});
