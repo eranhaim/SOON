@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { formatHebrewDate } from '@soon/shared';
 
 import { Button } from '@/components/Button';
+import { CoupleHandleCard } from '@/components/CoupleHandleCard';
 import { CountBadge } from '@/components/CountBadge';
 import { CoverPicker } from '@/components/CoverPicker';
 import { resetGuides } from '@/components/GuideHost';
@@ -65,6 +66,8 @@ export default function Profile() {
           ) : null}
         </View>
       </Reveal>
+
+      <CoupleHandleCard wedding={w} />
 
       <Reveal index={1}>
         <Card style={{ paddingVertical: space.xs, gap: 0 }}>

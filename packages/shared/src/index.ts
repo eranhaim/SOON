@@ -4,6 +4,7 @@ export * from './dates';
 export * from './dto';
 export * from './enums';
 export * from './format';
+export * from './handle';
 export * from './hebrew-date';
 export * from './planning';
 export * from './readiness';

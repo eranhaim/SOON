@@ -115,6 +115,8 @@ export type WeddingDTO = {
   venueName: string | null;
   budgetTotalAgorot: number | null;
   coverImageUrl: string | null;
+  /** Public username the couple shares so a vendor can find them ("dana-yoav-4821"). */
+  handle: string | null;
   categories: WeddingCategoryDTO[];
 };
 
@@ -298,8 +300,11 @@ export type CoupleSearchItem = {
   names: string;
   weddingDate: string | null;
   region: string | null;
+  handle: string | null;
   /** The vendor already has this couple as a client. */
   leadId: string | null;
+  /** The vendor already has a message thread with this couple. */
+  conversationId: string | null;
 };
 
 /** Free match-call slots for a vendor (ISO instants), grouped by Israeli day. */
@@ -358,6 +363,19 @@ export type LeadListItem = {
   nextActionAt: string | null;
   conversationId: string | null;
   unread: number;
+  /** The last message in the thread came from the couple: they wait for the vendor's answer. */
+  awaitingReply: boolean;
+  lastMessageAt: string | null;
+  /** Region of the couple's wedding (registered couples). */
+  region: string | null;
+  /**
+   * Phone for the call / WhatsApp buttons: the one the vendor entered, else a partner's phone
+   * once the couple has written to the vendor. Null otherwise (privacy).
+   */
+  phone: string | null;
+  paidAgorot: number;
+  /** Earliest unpaid payment that has a due date. */
+  nextPayment: { title: string; amountAgorot: number; dueDate: string } | null;
   updatedAt: string;
 };
 
@@ -367,6 +385,17 @@ export type LeadDetailDTO = LeadListItem & {
   notes: string | null;
   packageName: string | null;
   weddingId: string | null;
+  /** From the couple's profile in SOON (registered couples only). */
+  couple: {
+    handle: string | null;
+    weddingDate: string | null;
+    region: string | null;
+    venueName: string | null;
+    /** The couple's total wedding budget; shared only once they wrote to the vendor. */
+    budgetTotalAgorot: number | null;
+    /** The couple has written to the vendor (so contact details may be shown). */
+    contacted: boolean;
+  } | null;
   payments: LeadPaymentDTO[];
   calendar: CalendarEntryDTO[];
   createdAt: string;

@@ -11,9 +11,10 @@ import {
 
 import { db, type DB } from '../db';
 import { category, user, wedding, weddingCategory, weddingMember } from '../db/schema';
-import { badRequest, conflict } from '../http';
+import { badRequest, conflict, isUniqueViolation } from '../http';
 import { findWeddingForUser, parseBody, requireCoupleUser, requireWedding, type WeddingRow } from '../session';
 import { syncChecklist } from '../services/checklist';
+import { ensureHandle, freeHandle } from '../services/handles';
 import { storage } from '../storage';
 import { weddingScope } from './uploads';
 
@@ -38,6 +39,7 @@ export async function loadWedding(row: WeddingRow): Promise<WeddingDTO> {
     venueName: row.venueName,
     budgetTotalAgorot: row.budgetTotalAgorot,
     coverImageUrl: row.coverImageUrl,
+    handle: row.handle,
     categories: cats,
   };
 }
@@ -60,6 +62,7 @@ export async function weddingRoutes(app: FastifyInstance) {
     const u = await requireCoupleUser(request, reply);
     if (!u) return;
     const row = await findWeddingForUser(u.id);
+    if (row && !row.handle) row.handle = await ensureHandle(row);
     return { wedding: row ? await loadWedding(row) : null };
   });
 
@@ -70,6 +73,7 @@ export async function weddingRoutes(app: FastifyInstance) {
     const body = await parseBody(coupleOnboardingSchema, request.body, reply);
     if (!body) return;
     if (await findWeddingForUser(u.id)) return conflict(reply, 'Wedding already exists');
+    const handle = await freeHandle(body.partner1Name, body.partner2Name);
 
     const created = await db.transaction(async (tx) => {
       const [w] = await tx
@@ -81,6 +85,7 @@ export async function weddingRoutes(app: FastifyInstance) {
           region: body.region ?? null,
           venueName: body.venueName ?? null,
           budgetTotalAgorot: body.budgetTotal ?? null,
+          handle,
         })
         .returning();
       await tx.insert(weddingMember).values({ weddingId: w!.id, userId: u.id, role: 'partner' });
@@ -106,6 +111,7 @@ export async function weddingRoutes(app: FastifyInstance) {
     if (body.region !== undefined) set.region = body.region;
     if (body.venueName !== undefined) set.venueName = body.venueName || null;
     if (body.budgetTotal !== undefined) set.budgetTotalAgorot = body.budgetTotal;
+    if (body.handle !== undefined) set.handle = body.handle;
     if (body.coverImageUrl !== undefined) {
       // Only our curated photos or the couple's own upload (under their wedding folder).
       const url = body.coverImageUrl;
@@ -116,7 +122,7 @@ export async function weddingRoutes(app: FastifyInstance) {
       set.coverImageUrl = url;
     }
 
-    const updated = await db.transaction(async (tx) => {
+    const save = db.transaction(async (tx) => {
       const [w] = Object.keys(set).length
         ? await tx.update(wedding).set(set).where(eq(wedding.id, ctx.wedding.id)).returning()
         : [ctx.wedding];
@@ -131,6 +137,13 @@ export async function weddingRoutes(app: FastifyInstance) {
       if (body.weddingDate !== undefined) await syncChecklist(tx, w!);
       return w!;
     });
+    let updated: WeddingRow;
+    try {
+      updated = await save;
+    } catch (err) {
+      if (isUniqueViolation(err) && body.handle !== undefined) return conflict(reply, 'שם המשתמש הזה תפוס. נסו שם אחר.', { field: 'handle' });
+      throw err;
+    }
 
     // Replaced an uploaded cover: delete the old file (best effort).
     const oldCover = ctx.wedding.coverImageUrl;

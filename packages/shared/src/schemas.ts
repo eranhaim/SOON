@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { VENDOR_CATEGORIES } from './categories';
 import { AVAILABILITY_STATUSES, CALENDAR_ENTRY_KINDS, GUEST_SIDES, LEAD_STATUSES, RSVP_STATUSES, WEDDING_EVENT_KINDS } from './enums';
+import { HANDLE_RE, HANDLE_RULES_HE, normalizeHandle } from './handle';
 import { BUDGET_CATEGORY_KEYS } from './planning';
 import { REGION_SLUGS } from './regions';
 
@@ -15,6 +16,10 @@ const categorySlug = z.enum(VENDOR_CATEGORIES.map((c) => c.slug) as [string, ...
 const region = z.enum(REGION_SLUGS);
 const isoDate = z.iso.date(); // YYYY-MM-DD
 const phone = z.string().trim().min(9).max(20);
+const coupleHandle = z
+  .string()
+  .transform(normalizeHandle)
+  .pipe(z.string().regex(HANDLE_RE, HANDLE_RULES_HE));
 
 /** Couple onboarding (spec §3). Everything but names is optional — "complete later". */
 export const coupleOnboardingSchema = z.object({
@@ -194,6 +199,8 @@ export const weddingUpdateSchema = z.object({
   phone: phone.nullable().optional(),
   closedCategories: z.array(categorySlug).optional(),
   neededCategories: z.array(categorySlug).optional(),
+  /** Public username vendors can look the couple up by. */
+  handle: coupleHandle.optional(),
 });
 export type WeddingUpdate = z.infer<typeof weddingUpdateSchema>;
 
@@ -345,6 +352,9 @@ export const calendarEntryUpdateSchema = z.object({
 
 /** Vendor adds a registered couple as a client (lead) from the couple search. */
 export const leadFromWeddingSchema = z.object({ weddingId: z.uuid() });
+
+/** Vendor writes first to a couple found by their exact handle / ID (opens the thread + lead). */
+export const coupleContactSchema = z.object({ weddingId: z.uuid(), message: z.string().trim().min(1).max(2000) });
 
 // ---------- match calls ----------
 export const callBookingSchema = z.object({ startsAt: isoDateTime, note: nullableText(500) });

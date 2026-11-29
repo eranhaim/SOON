@@ -3,7 +3,7 @@
  * calendar (§11) and the dashboard (§9). Calendar entries read client details from the lead
  * they link to — nothing is copied (spec §19).
  */
-import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import {
@@ -12,12 +12,15 @@ import {
   calendarEntryInputSchema,
   calendarEntryUpdateSchema,
   CLOSED_LEAD_STATUSES,
+  coupleContactSchema,
+  isValidHandle,
   LEAD_STATUSES,
   leadCreateSchema,
   leadFromWeddingSchema,
   leadPaymentInputSchema,
   leadPaymentUpdateSchema,
   leadUpdateSchema,
+  normalizeHandle,
   todayIso,
   type CalendarEntryDTO,
   type CoupleSearchItem,
@@ -45,12 +48,18 @@ import {
 import { badRequest, conflict, isCheckViolation, isExclusionViolation, isUuid, notFound } from '../http';
 import { parseBody, requireOwnVendor } from '../session';
 import { dayBounds } from '../services/availability';
-import { unreadTotal } from './conversations';
+import { openThread, postMessage, unreadTotal } from './conversations';
 import { deleteCalendarEntry, syncCalendarEntry } from './google-calendar';
 
 const BOOKED_CONFLICT = 'יש כבר אירוע סגור ביומן בזמן הזה';
 
 // ---------- leads ----------
+
+/** The one couple–vendor thread of a lead (linked by lead, or by the same couple). */
+const leadConversationJoin = or(
+  eq(conversation.leadId, lead.id),
+  and(eq(conversation.vendorId, lead.vendorId), eq(conversation.weddingId, lead.weddingId)),
+);
 
 const clientNameSql = sql<string>`coalesce(${lead.clientName}, ${wedding.partner1Name} || ' ו' || ${wedding.partner2Name})`;
 
@@ -60,6 +69,33 @@ function unreadForVendorSql(ownerUserId: string) {
       and (${conversation.vendorReadAt} is null or m.created_at > ${conversation.vendorReadAt})), 0)`;
 }
 
+/** The couple has written in the thread (contact details and budget may then be shown). */
+function coupleWroteSql(ownerUserId: string) {
+  return sql<boolean>`exists (select 1 from ${message} m
+    where m.conversation_id = ${conversation.id} and m.sender_user_id <> ${ownerUserId})`;
+}
+
+/** The newest message came from the couple: they are waiting for the vendor. */
+function awaitingReplySql(ownerUserId: string) {
+  return sql<boolean>`coalesce((select m.sender_user_id <> ${ownerUserId} from ${message} m
+    where m.conversation_id = ${conversation.id} order by m.created_at desc limit 1), false)`;
+}
+
+/** Phone the vendor entered, else a partner's phone once the couple has written (privacy). */
+function contactPhoneSql(ownerUserId: string) {
+  return sql<string | null>`coalesce(${lead.clientPhone}, case when ${coupleWroteSql(ownerUserId)} then (
+    select u.phone from wedding_member wm join "user" u on u.id = wm.user_id
+    where wm.wedding_id = ${lead.weddingId} and u.phone is not null order by wm.created_at limit 1) end)`;
+}
+
+const leadPaidSql = sql<number>`coalesce((select sum(p.amount_agorot)::int from ${leadPayment} p
+  where p.lead_id = ${lead.id} and p.paid_at is not null), 0)`;
+
+const nextPaymentSql = sql<{ title: string; amountAgorot: number; dueDate: string } | null>`(
+  select json_build_object('title', p.title, 'amountAgorot', p.amount_agorot, 'dueDate', p.due_date::text)
+  from ${leadPayment} p where p.lead_id = ${lead.id} and p.paid_at is null and p.due_date is not null
+  order by p.due_date asc limit 1)`;
+
 async function listLeads(vendorId: string, ownerUserId: string, where?: SQL): Promise<LeadListItem[]> {
   const rows = await db
     .select({
@@ -67,14 +103,20 @@ async function listLeads(vendorId: string, ownerUserId: string, where?: SQL): Pr
       clientName: clientNameSql,
       conversationId: conversation.id,
       unread: unreadForVendorSql(ownerUserId),
+      awaitingReply: awaitingReplySql(ownerUserId),
+      lastMessageAt: conversation.lastMessageAt,
+      region: wedding.region,
+      phone: contactPhoneSql(ownerUserId),
+      paid: leadPaidSql,
+      nextPayment: nextPaymentSql,
     })
     .from(lead)
     .leftJoin(wedding, eq(wedding.id, lead.weddingId))
-    .leftJoin(conversation, eq(conversation.leadId, lead.id))
+    .leftJoin(conversation, leadConversationJoin)
     .where(and(eq(lead.vendorId, vendorId), where))
     .orderBy(desc(lead.updatedAt))
     .limit(500);
-  return rows.map(({ l, clientName, conversationId, unread }) => ({
+  return rows.map(({ l, clientName, conversationId, unread, awaitingReply, lastMessageAt, region, phone, paid, nextPayment }) => ({
     id: l.id,
     clientName,
     source: l.source,
@@ -87,6 +129,12 @@ async function listLeads(vendorId: string, ownerUserId: string, where?: SQL): Pr
     nextActionAt: l.nextActionAt?.toISOString() ?? null,
     conversationId,
     unread,
+    awaitingReply,
+    lastMessageAt: lastMessageAt?.toISOString() ?? null,
+    region,
+    phone,
+    paidAgorot: paid,
+    nextPayment,
     updatedAt: l.updatedAt.toISOString(),
   }));
 }
@@ -149,6 +197,11 @@ async function leadForWedding(vendorId: string, weddingId: string): Promise<stri
     .values({ vendorId, weddingId: w.id, source: 'manual', status: 'new', eventDate: w.date, location: w.venue })
     .onConflictDoUpdate({ target: [lead.vendorId, lead.weddingId], set: { updatedAt: new Date() } })
     .returning({ id: lead.id });
+  // An existing chat with this couple now belongs to the client card too.
+  await db
+    .update(conversation)
+    .set({ leadId: row!.id })
+    .where(and(eq(conversation.vendorId, vendorId), eq(conversation.weddingId, w.id), isNull(conversation.leadId)));
   return row!.id;
 }
 
@@ -162,10 +215,24 @@ async function loadLead(vendorId: string, ownerUserId: string, id: string): Prom
   if (!item) return null;
   const [[row], payments, calendar] = await Promise.all([
     db
-      .select({ l: lead, packageName: vendorPackage.name })
+      .select({
+        l: lead,
+        packageName: vendorPackage.name,
+        w: {
+          handle: wedding.handle,
+          weddingDate: wedding.weddingDate,
+          region: wedding.region,
+          venueName: wedding.venueName,
+          budget: wedding.budgetTotalAgorot,
+        },
+        contacted: sql<boolean>`coalesce(${coupleWroteSql(ownerUserId)}, false)`,
+      })
       .from(lead)
       .leftJoin(vendorPackage, eq(vendorPackage.id, lead.packageId))
-      .where(eq(lead.id, id)),
+      .leftJoin(wedding, eq(wedding.id, lead.weddingId))
+      .leftJoin(conversation, leadConversationJoin)
+      .where(eq(lead.id, id))
+      .limit(1),
     db.select().from(leadPayment).where(eq(leadPayment.leadId, id)).orderBy(sql`${leadPayment.dueDate} asc nulls last`),
     listEntries(vendorId, eq(availabilityEntry.leadId, id)),
   ]);
@@ -176,6 +243,16 @@ async function loadLead(vendorId: string, ownerUserId: string, id: string): Prom
     notes: row!.l.notes,
     packageName: row!.packageName,
     weddingId: row!.l.weddingId,
+    couple: row!.l.weddingId
+      ? {
+          handle: row!.w?.handle ?? null,
+          weddingDate: row!.w?.weddingDate ?? null,
+          region: row!.w?.region ?? null,
+          venueName: row!.w?.venueName ?? null,
+          budgetTotalAgorot: row!.contacted ? (row!.w?.budget ?? null) : null,
+          contacted: row!.contacted,
+        }
+      : null,
     createdAt: row!.l.createdAt.toISOString(),
     payments: payments.map((p) => ({
       id: p.id,
@@ -210,12 +287,62 @@ export function icsEscape(s: string) {
 }
 export const icsTime = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 
+// ---------- couple lookup ----------
+
+type CoupleRow = {
+  wedding_id: string;
+  names: string;
+  wedding_date: string | null;
+  region: string | null;
+  handle: string | null;
+  lead_id: string | null;
+  conversation_id: string | null;
+};
+
+/** Safe card fields only: names, date, region, handle — never contact details. */
+const coupleSelect = (vendorId: string) => sql`
+  select w.id as wedding_id, w.partner1_name || ' ו' || w.partner2_name as names,
+    w.wedding_date::text as wedding_date, w.region, w.handle,
+    (select l.id from lead l where l.vendor_id = ${vendorId} and l.wedding_id = w.id) as lead_id,
+    (select c.id from conversation c where c.vendor_id = ${vendorId} and c.wedding_id = w.id) as conversation_id
+  from wedding w`;
+
+const coupleItem = (r: CoupleRow): CoupleSearchItem => ({
+  weddingId: r.wedding_id,
+  names: r.names,
+  weddingDate: r.wedding_date,
+  region: r.region,
+  handle: r.handle,
+  leadId: r.lead_id,
+  conversationId: r.conversation_id,
+});
+
+/** New threads a vendor may open per 24 hours by writing first. */
+const OUTREACH_PER_DAY = 20;
+
+/** Exact lookups per vendor per 10 minutes (no guessing handles in bulk). */
+const LOOKUP_LIMIT = 30;
+const LOOKUP_WINDOW_MS = 10 * 60_000;
+const lookups = new Map<string, number[]>();
+function lookupAllowed(vendorId: string) {
+  const now = Date.now();
+  const recent = (lookups.get(vendorId) ?? []).filter((t) => now - t < LOOKUP_WINDOW_MS);
+  if (recent.length >= LOOKUP_LIMIT) {
+    lookups.set(vendorId, recent);
+    return false;
+  }
+  recent.push(now);
+  lookups.set(vendorId, recent);
+  return true;
+}
+
 // ---------- routes ----------
 
 export async function crmRoutes(app: FastifyInstance) {
   /**
    * Find a couple registered in SOON (to add as a client or link to a calendar entry).
-   * Matches partner names, or an exact email / phone. Returns no contact details.
+   * Matches the exact handle or wedding ID, partner names (only couples who already know this
+   * vendor or joined the community), or an exact email / phone. Returns no contact details.
    */
   app.get<{ Querystring: { q?: string } }>('/api/couples/search', async (request, reply) => {
     const ctx = await requireOwnVendor(request, reply);
@@ -224,17 +351,9 @@ export async function crmRoutes(app: FastifyInstance) {
     if (q.length < 2) return [];
     const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const digits = q.replace(/\D/g, '');
-    const rows = await db.execute<{
-      wedding_id: string;
-      names: string;
-      wedding_date: string | null;
-      region: string | null;
-      lead_id: string | null;
-    }>(sql`
-      select w.id as wedding_id, w.partner1_name || ' ו' || w.partner2_name as names,
-        w.wedding_date::text as wedding_date, w.region,
-        (select l.id from lead l where l.vendor_id = ${ctx.vendor.id} and l.wedding_id = w.id) as lead_id
-      from wedding w
+    const handle = normalizeHandle(q);
+    const rows = await db.execute<CoupleRow>(sql`
+      ${coupleSelect(ctx.vendor.id)}
       where (
           (w.partner1_name ilike ${like} or w.partner2_name ilike ${like} or (w.partner1_name || ' ו' || w.partner2_name) ilike ${like})
           -- Names only find couples who already know this vendor, or who joined the community.
@@ -242,15 +361,69 @@ export async function crmRoutes(app: FastifyInstance) {
             or exists (select 1 from lead l where l.vendor_id = ${ctx.vendor.id} and l.wedding_id = w.id)
             or exists (select 1 from conversation c where c.vendor_id = ${ctx.vendor.id} and c.wedding_id = w.id))
         )
+        -- The couple's exact handle or wedding ID (they shared it with the vendor).
+        ${isValidHandle(handle) ? sql`or w.handle = ${handle}` : sql``}
+        ${isUuid(q) ? sql`or w.id = ${q}::uuid` : sql``}
         -- Any couple by their exact email or phone (the vendor already has it).
         or exists (select 1 from wedding_member m join "user" u on u.id = m.user_id
           where m.wedding_id = w.id and (lower(u.email) = lower(${q})
             ${digits.length >= 9 ? sql`or regexp_replace(coalesce(u.phone, ''), '[^0-9]', '', 'g') like ${`%${digits.slice(-9)}`}` : sql``}))
       order by w.wedding_date asc nulls last
       limit 15`);
-    return rows.rows.map(
-      (r): CoupleSearchItem => ({ weddingId: r.wedding_id, names: r.names, weddingDate: r.wedding_date, region: r.region, leadId: r.lead_id }),
-    );
+    return rows.rows.map(coupleItem);
+  });
+
+  /**
+   * "Find a new client": one couple by their exact handle (or wedding ID). No partial matches
+   * and no listing, so vendors can't browse couples. Rate-limited per vendor.
+   */
+  app.get<{ Querystring: { q?: string } }>('/api/couples/lookup', async (request, reply) => {
+    const ctx = await requireOwnVendor(request, reply);
+    if (!ctx) return;
+    if (!lookupAllowed(ctx.vendor.id)) return reply.status(429).send({ error: 'יותר מדי חיפושים. נסו שוב בעוד כמה דקות.' });
+    const raw = (request.query.q ?? '').trim().slice(0, 80);
+    const handle = normalizeHandle(raw);
+    const where = isUuid(raw) ? sql`w.id = ${raw}::uuid` : isValidHandle(handle) ? sql`w.handle = ${handle}` : null;
+    if (!where) return badRequest(reply, 'הזינו שם משתמש של זוג (למשל dana-yoav-4821) או מספר זוג', 'q');
+    const rows = await db.execute<CoupleRow>(sql`${coupleSelect(ctx.vendor.id)} where ${where} limit 1`);
+    const row = rows.rows[0];
+    if (!row) return notFound(reply, 'לא מצאנו זוג עם שם המשתמש הזה. בדקו את האיות מול הזוג.');
+    return coupleItem(row);
+  });
+
+  /**
+   * The vendor writes first to a couple found by handle: opens (or reuses) the one thread and
+   * the client card, then posts the message. New threads are capped per day against spam.
+   */
+  app.post('/api/couples/contact', async (request, reply) => {
+    const ctx = await requireOwnVendor(request, reply);
+    if (!ctx) return;
+    const b = await parseBody(coupleContactSchema, request.body, reply);
+    if (!b) return;
+    const [w] = await db
+      .select({ id: wedding.id, venueName: wedding.venueName, weddingDate: wedding.weddingDate })
+      .from(wedding)
+      .where(eq(wedding.id, b.weddingId));
+    if (!w) return notFound(reply);
+    const existing = await db.$count(conversation, and(eq(conversation.vendorId, ctx.vendor.id), eq(conversation.weddingId, w.id)));
+    if (!existing) {
+      // Threads this vendor opened by writing first in the last 24 hours (couples' inquiries don't count).
+      const opened = await db.$count(
+        conversation,
+        and(
+          eq(conversation.vendorId, ctx.vendor.id),
+          gte(conversation.createdAt, new Date(Date.now() - 86_400_000)),
+          sql`(select m.sender_user_id from ${message} m where m.conversation_id = ${conversation.id} order by m.created_at asc limit 1) = ${ctx.user.id}`,
+        ),
+      );
+      if (opened >= OUTREACH_PER_DAY) return reply.status(429).send({ error: 'הגעתם למכסת הפניות היזומות להיום. אפשר להמשיך מחר.' });
+    }
+    // The vendor asked for this couple as a client, whatever the auto-add setting says.
+    const conversationId = await openThread({ id: ctx.vendor.id, settings: { autoLeadFromInquiry: true } }, w, { eventDate: w.weddingDate });
+    await postMessage(conversationId, ctx.user.id, b.message, 'vendor');
+    const [c] = await db.select({ leadId: conversation.leadId }).from(conversation).where(eq(conversation.id, conversationId));
+    if (c?.leadId) await db.update(lead).set({ status: 'contacted' }).where(and(eq(lead.id, c.leadId), eq(lead.status, 'new')));
+    return reply.status(201).send({ conversationId, leadId: c?.leadId ?? null });
   });
 
   /** Add a registered couple as a client (or open the existing client card). */

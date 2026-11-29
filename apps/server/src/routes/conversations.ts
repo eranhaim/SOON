@@ -93,11 +93,15 @@ async function otherSidePhone(side: Side['side'], item: ConversationListItem): P
     const [v] = await db.select({ phone: vendor.phone }).from(vendor).where(eq(vendor.id, item.vendor.id));
     return v?.phone ?? null;
   }
+  // A partner's own phone only once the couple has written in this thread: a vendor who wrote
+  // first (found the couple by handle) doesn't get it before the couple answers.
   const rows = await db.execute<{ phone: string | null }>(sql`
     select coalesce(
       (select client_phone from lead where id = ${item.leadId}::uuid),
       (select u.phone from wedding_member wm join "user" u on u.id = wm.user_id
         where wm.wedding_id = ${item.couple.weddingId}::uuid and u.phone is not null
+          and exists (select 1 from message m join wedding_member sender on sender.user_id = m.sender_user_id
+            where m.conversation_id = ${item.id}::uuid and sender.wedding_id = wm.wedding_id)
         order by wm.created_at limit 1)
     ) as phone`);
   return rows.rows[0]?.phone ?? null;

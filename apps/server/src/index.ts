@@ -2,6 +2,7 @@ import { buildApp } from './app';
 import { pool } from './db';
 import { env } from './env';
 import { syncAdminAccount } from './services/admin-account';
+import { backfillWeddingHandles } from './services/handles';
 
 const app = await buildApp();
 
@@ -16,6 +17,14 @@ try {
   await pool.query(`update vendor set status = 'approved', status_reason = null where status in ('draft', 'pending', 'rejected')`);
 } catch (err) {
   app.log.error(err, 'vendor status update failed');
+}
+
+// Every couple has a public handle vendors can find them by (weddings from before handles existed).
+try {
+  const n = await backfillWeddingHandles();
+  if (n) app.log.info(`gave ${n} weddings a handle`);
+} catch (err) {
+  app.log.error(err, 'wedding handle backfill failed');
 }
 
 const shutdown = async (signal: string) => {

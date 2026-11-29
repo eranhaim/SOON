@@ -95,6 +95,11 @@ export const wedding = pgTable('wedding', {
   communityOptIn: boolean('community_opt_in').notNull().default(false),
   /** Short line other couples see ("מתחתנים בקיץ, מחפשים המלצות על DJ"). */
   communityBio: text('community_bio'),
+  /**
+   * Public username ("dana-yoav-4821"), lowercase latin/digits/hyphens. The couple shares it so
+   * a vendor can find exactly them (exact match only). Filled for every wedding at creation / startup.
+   */
+  handle: text('handle').unique('wedding_handle_uq'),
   ...timestamps,
 });
 

@@ -13,6 +13,7 @@ import { addDays, budgetCategoryForVendor, categoryLabel, todayIso, type RegionS
 
 import { STARTER_BOARDS } from '../routes/boards';
 import { syncChecklist } from '../services/checklist';
+import { backfillWeddingHandles } from '../services/handles';
 import { db } from './index';
 import {
   account,
@@ -682,6 +683,8 @@ export async function seedDemo(): Promise<string> {
   await db.insert(weddingSong).values(
     songs.map(([stage, title, artist, note], k) => ({ weddingId, stage, title, artist, note: note ?? null, sortOrder: k })),
   );
+
+  await backfillWeddingHandles();
 
   return `Seeded ${VENDORS.length} vendors, 2 pending, ${reviewerNames.length} reviewer couples, demo couple + vendor.`;
 }

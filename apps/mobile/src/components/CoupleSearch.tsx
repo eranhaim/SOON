@@ -27,7 +27,7 @@ export function CoupleSearch({ onPick, selectedId }: { onPick: (c: CoupleSearchI
 
   return (
     <View style={{ gap: space.sm }}>
-      <TextField label="חיפוש זוג ב־SOON" value={text} onChangeText={setText} placeholder="שם, אימייל או טלפון" autoCapitalize="none" />
+      <TextField label="חיפוש זוג ב־SOON" value={text} onChangeText={setText} placeholder="שם, שם משתמש, אימייל או טלפון" autoCapitalize="none" />
       {res.isFetching ? <ActivityIndicator color={colors.accent} /> : null}
       {q.length >= 2 && res.data && !res.data.length ? (
         <Text variant="caption" color={colors.inkMuted}>
