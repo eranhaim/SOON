@@ -58,6 +58,8 @@ export function WhenWhereFields({ form, set }: { form: WeddingFormState; set: Se
 }
 
 export function BudgetCategoryFields({ form, set }: { form: WeddingFormState; set: Setter }) {
+  const open = VENDOR_CATEGORIES.filter((c) => !form.closed.includes(c.slug));
+  const allNeeded = open.length > 0 && open.every((c) => form.needed.includes(c.slug));
   return (
     <>
       <TextField label="תקציב כולל משוער (₪)" ltr value={form.budget} onChangeText={(v) => set({ budget: v })} keyboardType="number-pad" />
@@ -81,7 +83,14 @@ export function BudgetCategoryFields({ form, set }: { form: WeddingFormState; se
           מה עוד מחפשים?
         </Text>
         <ChipGroup>
-          {VENDOR_CATEGORIES.filter((c) => !form.closed.includes(c.slug)).map((c) => (
+          {open.length > 0 ? (
+            <Chip
+              label="כל הקטגוריות"
+              selected={allNeeded}
+              onPress={() => set({ needed: allNeeded ? [] : open.map((c) => c.slug) })}
+            />
+          ) : null}
+          {open.map((c) => (
             <Chip key={c.slug} label={c.he} selected={form.needed.includes(c.slug)} onPress={() => set({ needed: toggle(form.needed, c.slug) })} />
           ))}
         </ChipGroup>
