@@ -16,6 +16,7 @@ import {
   type CoupleChatDetail,
   type CoupleChatListItem,
   type MyReviewDTO,
+  type MyReviewResponse,
 } from '@soon/shared';
 
 import { db } from '../db';
@@ -40,6 +41,21 @@ export async function coupleChatUnread(weddingId: string, userId: string): Promi
       and not exists (select 1 from wedding_member wm where wm.wedding_id = ${weddingId} and wm.user_id = m.sender_user_id)
       and m.created_at > coalesce(case when c.wedding_a_id = ${weddingId} then c.a_read_at else c.b_read_at end, 'epoch'::timestamptz)`);
   return rows.rows[0]?.n ?? 0;
+}
+
+/**
+ * A couple may review a vendor only after they interacted: a message thread (an inquiry, a match
+ * call or a call-back request all open one), a lead the vendor has for this wedding, or a vendor
+ * calendar entry (e.g. a booked match call) linked to the wedding. Each EXISTS uses a
+ * (vendor_id, wedding_id) unique key or the wedding index.
+ */
+export async function canReview(weddingId: string, vendorId: string): Promise<boolean> {
+  const rows = await db.execute<{ ok: boolean }>(sql`
+    select exists (select 1 from conversation where wedding_id = ${weddingId} and vendor_id = ${vendorId})
+      or exists (select 1 from lead where wedding_id = ${weddingId} and vendor_id = ${vendorId})
+      or exists (select 1 from availability_entry where wedding_id = ${weddingId} and vendor_id = ${vendorId})
+      as ok`);
+  return rows.rows[0]?.ok === true;
 }
 
 async function listChats(weddingId: string, userId: string, chatId?: string): Promise<CoupleChatListItem[]> {
@@ -144,10 +160,13 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
     const ctx = await requireWedding(request, reply);
     if (!ctx) return;
     if (!isUuid(request.params.vendorId)) return notFound(reply);
-    const [r] = await db
-      .select()
-      .from(review)
-      .where(and(eq(review.vendorId, request.params.vendorId), eq(review.weddingId, ctx.wedding.id)));
+    const [[r], eligible] = await Promise.all([
+      db
+        .select()
+        .from(review)
+        .where(and(eq(review.vendorId, request.params.vendorId), eq(review.weddingId, ctx.wedding.id))),
+      canReview(ctx.wedding.id, request.params.vendorId),
+    ]);
     const dto: MyReviewDTO = r
       ? {
           id: r.id,
@@ -159,10 +178,15 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
           body: r.body,
         }
       : null;
-    return { review: dto };
+    // A review written before the interaction rule existed stays editable.
+    const res: MyReviewResponse = { review: dto, canReview: eligible || dto !== null };
+    return res;
   });
 
-  /** Write or update the couple's review. "Verified" when they booked the vendor through SOON. */
+  /**
+   * Write or update the couple's review. Only after an interaction with the vendor (see canReview).
+   * "Verified" when they booked the vendor through SOON.
+   */
   app.put<{ Params: { vendorId: string } }>('/api/vendors/:vendorId/my-review', async (request, reply) => {
     const ctx = await requireWedding(request, reply);
     if (!ctx) return;
@@ -174,6 +198,10 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
       .from(vendor)
       .where(and(eq(vendor.id, request.params.vendorId), eq(vendor.status, 'approved')));
     if (!v) return notFound(reply);
+    if (!(await canReview(ctx.wedding.id, v.id))) {
+      const hasReview = (await db.$count(review, and(eq(review.vendorId, v.id), eq(review.weddingId, ctx.wedding.id)))) > 0;
+      if (!hasReview) return reply.status(403).send({ error: 'not_eligible' });
+    }
     const verified =
       (await db.$count(
         lead,

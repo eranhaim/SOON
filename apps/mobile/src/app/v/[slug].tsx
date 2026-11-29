@@ -1,13 +1,13 @@
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import type { VendorPublicDTO } from '@soon/shared';
 
 import { Button } from '@/components/Button';
 import { Loading, Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
-import { InquirySheet, MatchCallSheet, ReviewSheet, type InquiryKind } from '@/components/VendorContact';
+import { InquirySheet, MatchCallSheet, ReviewSheet, type ContactVia, type InquiryKind } from '@/components/VendorContact';
 import { VendorPage } from '@/components/VendorPage';
 import { IconButton } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
@@ -96,6 +96,14 @@ export default function VendorPublic() {
           else setInquiry(action);
         })();
 
+  /** A couple who may not review yet picks a way to contact the vendor from the review sheet. */
+  const contactFromReview = (via: ContactVia) => {
+    const open = () => (via === 'message' ? setInquiry('message') : setCallOpen(true));
+    // iOS does not present a modal while the previous one is still sliding away.
+    if (Platform.OS === 'ios') setTimeout(open, 450);
+    else open();
+  };
+
   return (
     <Screen contentStyle={{ padding: 0, gap: 0 }}>
       {preview ? (
@@ -141,7 +149,7 @@ export default function VendorPublic() {
 
       <InquirySheet vendor={vendor} kind={inquiry} weddingDate={wedding.data?.wedding?.weddingDate ?? null} onClose={() => setInquiry(null)} />
       <MatchCallSheet vendor={vendor} visible={callOpen} onClose={() => setCallOpen(false)} />
-      <ReviewSheet vendor={vendor} visible={reviewOpen} onClose={() => setReviewOpen(false)} />
+      <ReviewSheet vendor={vendor} visible={reviewOpen} onClose={() => setReviewOpen(false)} onContact={contactFromReview} />
     </Screen>
   );
 }

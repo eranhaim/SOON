@@ -6,11 +6,12 @@ import Feather from '@expo/vector-icons/Feather';
 import { useQueryClient } from '@tanstack/react-query';
 import { router, type Href } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 
-import type { CallSlotsDTO, MyReviewDTO, VendorPublicDTO } from '@soon/shared';
+import type { CallSlotsDTO, MyReviewResponse, VendorPublicDTO } from '@soon/shared';
 
 import { api, ApiError, errorMessage } from '@/lib/api';
+import { notify } from '@/lib/confirm';
 import { formatDayShort, formatTime } from '@/lib/dates';
 import { keys, useApiQuery } from '@/lib/query';
 import { colors, fonts, radius, space } from '@/theme/tokens';
@@ -84,7 +85,7 @@ export function InquirySheet({
         method: 'POST',
         json: { kind, message: message.trim(), eventDate: date, guestCount: n > 0 ? n : null, packageId },
       });
-      await qc.invalidateQueries({ queryKey: keys.conversations });
+      await Promise.all([qc.invalidateQueries({ queryKey: keys.conversations }), qc.invalidateQueries({ queryKey: keys.myReview(vendor.id) })]);
       onClose();
       router.push({ pathname: '/messages/[id]', params: { id: r.conversationId } });
     } catch (err) {
@@ -152,7 +153,11 @@ export function MatchCallSheet({ vendor, visible, onClose }: { vendor: VendorPub
         mode === 'book'
           ? await api<{ conversationId: string }>(`/api/vendors/${vendor.id}/call-booking`, { method: 'POST', json: { startsAt: slot } })
           : await api<{ conversationId: string }>(`/api/vendors/${vendor.id}/callback`, { method: 'POST', json: { phone: phone.trim() || null } });
-      await Promise.all([qc.invalidateQueries({ queryKey: keys.conversations }), qc.invalidateQueries({ queryKey: keys.events })]);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: keys.conversations }),
+        qc.invalidateQueries({ queryKey: keys.events }),
+        qc.invalidateQueries({ queryKey: keys.myReview(vendor.id) }),
+      ]);
       onClose();
       router.push({ pathname: '/messages/[id]', params: { id: r.conversationId } });
     } catch (err) {
@@ -264,10 +269,28 @@ function Stars({ value, onChange, size = 28 }: { value: number; onChange: (n: nu
   );
 }
 
-/** A couple writes (or edits) their review of a vendor. */
-export function ReviewSheet({ vendor, visible, onClose }: { vendor: VendorPublicDTO; visible: boolean; onClose: () => void }) {
+/** How a couple who has not contacted the vendor yet can do it from the review sheet. */
+export type ContactVia = 'message' | 'call';
+
+const NOT_ELIGIBLE_TEXT = 'אפשר לכתוב ביקורת אחרי שפניתם לספק – בהודעה או בשיחת התאמה.';
+
+/**
+ * A couple writes (or edits) their review of a vendor. Only couples who contacted the vendor may
+ * write one; the others see how to contact the vendor instead of an empty form.
+ */
+export function ReviewSheet({
+  vendor,
+  visible,
+  onClose,
+  onContact,
+}: {
+  vendor: VendorPublicDTO;
+  visible: boolean;
+  onClose: () => void;
+  onContact: (via: ContactVia) => void;
+}) {
   const qc = useQueryClient();
-  const mine = useApiQuery<{ review: MyReviewDTO }>(['my-review', vendor.id], visible ? `/api/vendors/${vendor.id}/my-review` : null);
+  const mine = useApiQuery<MyReviewResponse>(keys.myReview(vendor.id), visible ? `/api/vendors/${vendor.id}/my-review` : null);
   const [rating, setRating] = useState(0);
   const [subs, setSubs] = useState<Record<SubKey, number>>({ ratingProfessionalism: 0, ratingService: 0, ratingAvailability: 0, ratingValue: 0 });
   const [body, setBody] = useState('');
@@ -301,14 +324,51 @@ export function ReviewSheet({ vendor, visible, onClose }: { vendor: VendorPublic
       await api(`/api/vendors/${vendor.id}/my-review`, { method: 'PUT', json });
       await Promise.all([
         qc.invalidateQueries({ queryKey: keys.reviews(vendor.slug) }),
-        qc.invalidateQueries({ queryKey: ['my-review', vendor.id] }),
+        qc.invalidateQueries({ queryKey: keys.myReview(vendor.id) }),
       ]);
       onClose();
     } catch (err) {
-      if (!handleNoWedding(err)) setError(errorMessage(err));
+      if (err instanceof ApiError && err.status === 403 && err.data.error === 'not_eligible') {
+        notify('עוד לא פניתם לספק', NOT_ELIGIBLE_TEXT, 'info');
+        // Refresh eligibility so the sheet switches to the "contact the vendor first" view.
+        void qc.invalidateQueries({ queryKey: keys.myReview(vendor.id) });
+      } else if (!handleNoWedding(err)) setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
+  }
+
+  if (mine.isPending || mine.data?.canReview === false) {
+    const contact = (via: ContactVia) => {
+      onClose();
+      onContact(via);
+    };
+    return (
+      <Sheet
+        visible={visible}
+        onClose={onClose}
+        eyebrow={vendor.businessName}
+        title="כתיבת ביקורת"
+        footer={
+          mine.isPending ? undefined : (
+            <>
+              <Button label="שליחת הודעה" icon="message-circle" onPress={() => contact('message')} style={{ flex: 1 }} />
+              <Button variant="soft" label="שיחת התאמה" icon="phone-call" onPress={() => contact('call')} style={{ flex: 1 }} />
+            </>
+          )
+        }>
+        {mine.isPending ? (
+          <ActivityIndicator color={colors.accent} style={{ marginVertical: space.xl }} />
+        ) : (
+          <View style={styles.notice}>
+            <Feather name="message-square" size={20} color={colors.gold} />
+            <Text variant="body" color={colors.inkSoft} style={{ flex: 1 }}>
+              {NOT_ELIGIBLE_TEXT}
+            </Text>
+          </View>
+        )}
+      </Sheet>
+    );
   }
 
   return (
@@ -364,6 +424,7 @@ const styles = StyleSheet.create({
   },
   slotOn: { backgroundColor: colors.accent },
   empty: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: colors.offWhite },
+  notice: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, padding: space.md, borderRadius: radius.md, backgroundColor: colors.goldSoft },
   stars: { flexDirection: 'row', gap: 6 },
   subRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
 });
