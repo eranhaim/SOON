@@ -20,11 +20,17 @@ import { z } from 'zod';
 
 import { auth } from '../auth';
 import { db } from '../db';
-import { appSetting, invitationTemplate, session as sessionTable, user } from '../db/schema';
+import { adminAction, appSetting, invitationTemplate, session as sessionTable, user } from '../db/schema';
+import { env } from '../env';
 import { badRequest, conflict, isUuid, notFound } from '../http';
 import { parseBody, requireAdmin } from '../session';
+import { resetCouples, resetStatus, resetVendors } from '../services/admin-reset';
 import { checkUpayLogin, payments } from '../services/payments';
+import { runSeedDemo } from './demo';
 import { giftFeeBps, toTemplateDTO } from './wedding-site';
+
+/** Body of the reset endpoints: the exact word stops a reset from running by accident. */
+const resetBodySchema = z.object({ confirm: z.literal('RESET') });
 
 export async function adminPanelRoutes(app: FastifyInstance) {
   // ===== users =====
@@ -245,5 +251,44 @@ export async function adminPanelRoutes(app: FastifyInstance) {
       .values({ key: 'giftFeeBps', value: b.giftFeeBps })
       .onConflictDoUpdate({ target: appSetting.key, set: { value: b.giftFeeBps, updatedAt: new Date() } });
     return { giftFeeBps: b.giftFeeBps };
+  });
+
+  // ===== testing tools: data reset =====
+  /** What a reset would delete now, and whether demo data can be restored (DEMO_TOOLS). */
+  app.get('/api/admin/reset', async (request, reply) => {
+    if (!(await requireAdmin(request, reply))) return;
+    return { demoTools: env.DEMO_TOOLS, ...(await resetStatus()) };
+  });
+
+  /** Delete every couple account and everything their weddings own. Admins are never deleted. */
+  app.post('/api/admin/reset/couples', async (request, reply) => {
+    const admin = await requireAdmin(request, reply);
+    if (!admin) return;
+    if (!(await parseBody(resetBodySchema, request.body, reply))) return;
+    const result = await resetCouples(admin.id, request.log);
+    request.log.warn({ adminId: admin.id, deleted: result.deleted }, 'admin reset: couples');
+    return result;
+  });
+
+  /** Delete every vendor account and business with everything the business owns. Admins are never deleted. */
+  app.post('/api/admin/reset/vendors', async (request, reply) => {
+    const admin = await requireAdmin(request, reply);
+    if (!admin) return;
+    if (!(await parseBody(resetBodySchema, request.body, reply))) return;
+    const result = await resetVendors(admin.id);
+    request.log.warn({ adminId: admin.id, deleted: result.deleted }, 'admin reset: vendors');
+    return result;
+  });
+
+  /** Re-create the demo couples and vendors (…@demo.soon). Only on servers with DEMO_TOOLS. */
+  app.post('/api/admin/reset/demo', async (request, reply) => {
+    const admin = await requireAdmin(request, reply);
+    if (!admin) return;
+    if (!env.DEMO_TOOLS) return notFound(reply);
+    if (!(await parseBody(resetBodySchema, request.body, reply))) return;
+    const summary = await runSeedDemo();
+    await db.insert(adminAction).values({ adminUserId: admin.id, action: 'reset.demo', targetType: 'platform', targetId: 'all', reason: summary });
+    request.log.info({ adminId: admin.id, summary }, 'admin reset: demo data restored');
+    return { ok: true, summary };
   });
 }
