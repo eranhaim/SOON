@@ -5,7 +5,6 @@ import { StyleSheet, View } from 'react-native';
 
 import type { InvitationTemplateDTO } from '@soon/shared';
 
-import { AdminNav } from '@/components/AdminNav';
 import { Button } from '@/components/Button';
 import { InvitationArt } from '@/components/InvitationArt';
 import { PressableScale } from '@/components/motion';
@@ -80,8 +79,7 @@ export default function AdminTemplates() {
   }
 
   return (
-    <Screen title="תבניות הזמנה" subtitle="העיצובים שזוגות בוחרים להזמנה ולאתר החתונה" maxWidth={960}>
-      <AdminNav />
+    <Screen edges={[]} title="תבניות הזמנה" subtitle="העיצובים שזוגות בוחרים להזמנה ולאתר החתונה" maxWidth={960}>
       <Button label="תבנית חדשה" icon="plus" onPress={() => setDraft({ ...EMPTY, sortOrder: (list.data?.length ?? 0) * 10 })} style={{ alignSelf: 'flex-start' }} />
       <View style={styles.grid}>
         {list.data?.map((t) => (

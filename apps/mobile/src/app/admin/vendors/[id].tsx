@@ -79,7 +79,7 @@ export default function AdminVendorReview() {
 
   if (failed) {
     return (
-      <Screen title="לא הצלחנו לטעון" back backTo="/admin">
+      <Screen edges={[]} title="לא הצלחנו לטעון" back backTo="/admin">
         <Button label="נסו שוב" onPress={load} />
       </Screen>
     );
@@ -88,7 +88,7 @@ export default function AdminVendorReview() {
   const { vendor, owner, history } = detail;
 
   return (
-    <Screen title={vendor.businessName} subtitle={vendor.categoryLabel} back backTo="/admin" maxWidth={960}>
+    <Screen edges={[]} title={vendor.businessName} subtitle={vendor.categoryLabel} back backTo="/admin" maxWidth={960}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.lg }}>
         {/* Decision panel */}
         <View style={{ flexGrow: 1, flexBasis: 320, gap: space.lg }}>

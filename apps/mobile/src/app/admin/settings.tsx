@@ -3,7 +3,6 @@ import { View } from 'react-native';
 
 import type { AppSettingsDTO } from '@soon/shared';
 
-import { AdminNav } from '@/components/AdminNav';
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { GoogleLinkRow } from '@/components/SocialButtons';
@@ -29,8 +28,7 @@ export default function AdminSettings() {
   const valid = Number.isFinite(bps) && bps >= 0 && bps <= 2000;
 
   return (
-    <Screen title="הגדרות" subtitle="הגדרות הפלטפורמה" maxWidth={960}>
-      <AdminNav />
+    <Screen edges={[]} title="הגדרות" subtitle="הגדרות הפלטפורמה" maxWidth={960}>
       <Card style={{ gap: space.md }}>
         <SectionTitle>עמלה על מתנות</SectionTitle>
         <Text variant="bodySmall" color={colors.inkSoft}>

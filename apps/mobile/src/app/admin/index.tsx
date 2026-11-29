@@ -5,7 +5,6 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { VENDOR_STATUS_LABELS, VENDOR_STATUSES, type AdminVendorList, type VendorStatus } from '@soon/shared';
 
-import { AdminNav } from '@/components/AdminNav';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { Chip, ChipGroup, StatusBadge } from '@/components/ui';
@@ -40,14 +39,13 @@ export default function AdminVendors() {
   );
 
   return (
-    <Screen
+    <Screen edges={[]}
       title="ניהול ספקים"
       subtitle="אישור ספקים חדשים לפני שהם מופיעים לזוגות"
       maxWidth={960}
       refreshing={loading}
       onRefresh={() => load(status)}
       >
-      <AdminNav />
       <ChipGroup>
         {VENDOR_STATUSES.map((s) => (
           <Chip

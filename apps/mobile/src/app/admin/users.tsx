@@ -5,7 +5,6 @@ import { StyleSheet, View } from 'react-native';
 
 import type { AdminUserDTO } from '@soon/shared';
 
-import { AdminNav } from '@/components/AdminNav';
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
@@ -42,8 +41,7 @@ export default function AdminUsers() {
   const refresh = () => qc.invalidateQueries({ queryKey: ['admin-users'] });
 
   return (
-    <Screen title="משתמשים" subtitle="כל החשבונות במערכת" maxWidth={960}>
-      <AdminNav />
+    <Screen edges={[]} title="משתמשים" subtitle="כל החשבונות במערכת" maxWidth={960}>
       <View style={styles.tools}>
         <View style={{ flex: 1 }}>
           <TextField label="חיפוש" value={q} onChangeText={setQ} placeholder="שם או אימייל" />

@@ -1,8 +1,7 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { formatAgorot, regionLabel, type AdminCoupleDTO } from '@soon/shared';
 
-import { AdminNav } from '@/components/AdminNav';
 import { ProgressBar } from '@/components/Progress';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
@@ -11,17 +10,25 @@ import { useApiQuery } from '@/lib/query';
 import { colors, fonts, radius, shadow, space } from '@/theme/tokens';
 
 /** Every couple and how far they are: tasks, vendors booked, budget, guests, site, gifts. */
+const MAX_WIDTH = 960;
+const MIN_CARD = 300;
+
 export default function AdminCouples() {
   const q = useApiQuery<AdminCoupleDTO[]>(['admin-couples'], '/api/admin/couples');
+  // Fixed column width (not flexGrow), so a lone card in the last row keeps the same size.
+  const { width } = useWindowDimensions();
+  const inner = Math.min(width, MAX_WIDTH) - space.lg * 2;
+  const columns = Math.max(1, Math.floor((inner + space.md) / (MIN_CARD + space.md)));
+  // Rounded down: a fraction of a pixel too wide would push the last column to a new row.
+  const cardWidth = Math.floor((inner - space.md * (columns - 1)) / columns);
   return (
-    <Screen title="זוגות והתקדמות" subtitle="איפה כל זוג נמצא בתכנון" maxWidth={960} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
-      <AdminNav />
+    <Screen edges={[]} title="זוגות והתקדמות" subtitle="איפה כל זוג נמצא בתכנון" maxWidth={MAX_WIDTH} refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
       <Text variant="caption" color={colors.inkMuted}>{`${q.data?.length ?? 0} זוגות`}</Text>
       <View style={styles.grid}>
         {q.data?.map((c) => {
           const pct = c.tasks.total ? c.tasks.done / c.tasks.total : 0;
           return (
-            <View key={c.weddingId} style={styles.card}>
+            <View key={c.weddingId} style={[styles.card, { width: cardWidth }]}>
               <View style={{ gap: 2 }}>
                 <Text variant="h3">{c.names}</Text>
                 <Text variant="caption" color={colors.inkMuted}>
@@ -67,6 +74,6 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
-  card: { flexGrow: 1, flexBasis: 300, gap: space.md, padding: space.lg, borderRadius: radius.lg, backgroundColor: colors.surface, ...shadow.sm },
+  card: { gap: space.md, padding: space.lg, borderRadius: radius.lg, backgroundColor: colors.surface, ...shadow.sm },
   stats: { flexDirection: 'row', gap: space.sm },
 });
