@@ -58,7 +58,7 @@ export default function Compare() {
                 <Text variant="body" style={{ fontFamily: 'Heebo_500Medium' }} numberOfLines={2}>
                   {c.businessName}
                 </Text>
-                <Button variant="outline" label="לעמוד הספק" onPress={() => router.push({ pathname: '/v/[slug]', params: { slug: c.slug } })} style={{ minHeight: 40 }} />
+                <Button variant="outline" label="לעמוד הספק" onPress={() => router.push({ pathname: '/couple/vendors/[id]', params: { id: c.id } })} style={{ minHeight: 40 }} />
               </View>
             ))}
           </View>

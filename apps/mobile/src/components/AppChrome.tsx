@@ -21,7 +21,7 @@ const startsWithAny = (path: string, prefixes: string[]) => prefixes.some((p) =>
 /** Couple sections. Every couple page lights up the section it belongs to. */
 const COUPLE_TABS: Tab[] = [
   { href: '/couple', title: 'בית', icon: 'home', match: (p) => p === '/couple' },
-  { href: '/couple/explore', title: 'חיפוש', icon: 'search', match: (p) => startsWithAny(p, ['/couple/explore', '/v']) },
+  { href: '/couple/explore', title: 'חיפוש', icon: 'search', match: (p) => startsWithAny(p, ['/couple/explore', '/couple/vendors', '/v']) },
   { href: '/couple/saved', title: 'שמורים', icon: 'heart', match: (p) => startsWithAny(p, ['/couple/saved', '/couple/board', '/couple/compare']) },
   { href: '/couple/planning', title: 'תכנון', icon: 'grid', match: (p) => startsWithAny(p, ['/couple/planning', '/couple/advisor']) },
   {

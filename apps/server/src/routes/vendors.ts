@@ -476,8 +476,11 @@ export async function vendorRoutes(app: FastifyInstance) {
    * Public vendor page. Only approved storefronts are public; the owner and admins can
    * see any status (preview / review).
    */
+  // By slug (public share link /v/<slug>) or by id (the couple app's /couple/vendors/<id>).
   app.get<{ Params: { slug: string } }>('/api/vendors/:slug', async (request, reply) => {
-    const [row] = await db.select().from(vendor).where(eq(vendor.slug, request.params.slug)).limit(1);
+    const key = request.params.slug;
+    const byId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key);
+    const [row] = await db.select().from(vendor).where(byId ? eq(vendor.id, key) : eq(vendor.slug, key)).limit(1);
     if (!row) return reply.status(404).send({ error: 'Not found' });
     const viewer = await getUser(request);
     const isOwnerOrAdmin = Boolean(viewer && (viewer.id === row.ownerUserId || viewer.role === 'admin'));

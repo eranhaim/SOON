@@ -19,12 +19,15 @@ import { useWedding } from '@/lib/wedding';
 import { atEnd, atStart, colors, space } from '@/theme/tokens';
 
 /**
- * Public vendor page: /v/<slug>. Anyone can open it (a link from Instagram, WhatsApp…).
+ * Vendor page. Public share link /v/<slug> (Instagram, WhatsApp…); inside the couple app it is
+ * /couple/vendors/<vendor id> (that route renders this screen), so the bars stay and the address is stable.
  * Couples act on it (save, message, availability, quote, match call, review); visitors are sent
  * to sign up as a couple and come back here. With ?preview=1 it is the vendor's own preview (spec §9).
  */
 export default function VendorPublic() {
-  const { slug, preview } = useLocalSearchParams<{ slug: string; preview?: string }>();
+  const { slug, id, preview } = useLocalSearchParams<{ slug?: string; id?: string; preview?: string }>();
+  /** The server finds the vendor by id or by slug. */
+  const key = id ?? slug ?? '';
   const [vendor, setVendor] = useState<VendorPublicDTO | null>(null);
   const [state, setState] = useState<'loading' | 'ok' | 'missing' | 'error'>('loading');
   const { role, isPending: sessionPending } = useSessionUser();
@@ -35,7 +38,7 @@ export default function VendorPublic() {
   const [callOpen, setCallOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
 
-  const fetchVendor = useCallback(() => api<VendorPublicDTO>(`/api/vendors/${encodeURIComponent(slug)}`), [slug]);
+  const fetchVendor = useCallback(() => api<VendorPublicDTO>(`/api/vendors/${encodeURIComponent(key)}`), [key]);
   const failState = (err: unknown) => (err instanceof ApiError && err.status === 404 ? 'missing' : 'error');
 
   /** Manual retry. */

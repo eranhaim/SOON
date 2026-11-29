@@ -35,7 +35,7 @@ export const GUIDES: Guide[] = [
   {
     key: 'vendor-page',
     role: 'couple',
-    match: starts('/v/'),
+    match: (p) => starts('/v/')(p) || starts('/couple/vendors/')(p),
     steps: [
       { icon: 'image', title: 'עמוד הספק', body: 'תיק עבודות, חבילות ומחירים, ביקורות של זוגות ושאלות נפוצות, הכול במקום אחד.' },
       { icon: 'message-circle', title: 'פונים בלחיצה', body: '"הודעה", "בדיקת זמינות" ו"הצעת מחיר" פותחים שיחה ישירה עם הספק, עם התאריך שלכם כבר בפנים.' },

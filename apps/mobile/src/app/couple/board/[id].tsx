@@ -47,7 +47,7 @@ export default function Board() {
             </View>
             {it.vendor ? (
               <PressableScale
-                onPress={() => router.push({ pathname: '/v/[slug]', params: { slug: it.vendor!.slug } })}
+                onPress={() => router.push({ pathname: '/couple/vendors/[id]', params: { id: it.vendor!.id } })}
                 style={styles.vendorTag}>
                 <Text variant="caption" style={{ fontFamily: fonts.bodyMedium }} numberOfLines={1}>
                   {it.vendor.businessName}

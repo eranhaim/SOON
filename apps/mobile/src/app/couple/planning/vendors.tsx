@@ -72,7 +72,7 @@ export default function MyVendors() {
                 scaleTo={0.98}
                 onPress={() =>
                   vendor
-                    ? router.push({ pathname: '/v/[slug]', params: { slug: vendor.slug } })
+                    ? router.push({ pathname: '/couple/vendors/[id]', params: { id: vendor.id } })
                     : router.push({ pathname: '/couple/explore', params: { category: c.slug } })
                 }
                 style={styles.row}>

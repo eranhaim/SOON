@@ -65,7 +65,7 @@ export function VendorCard({
         onPress={
           onPress ??
           (() =>
-            router.push({ pathname: "/v/[slug]", params: { slug: v.slug } }))
+            router.push({ pathname: '/couple/vendors/[id]', params: { id: v.id } }))
         }
         scaleTo={0.97}
       >
