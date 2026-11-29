@@ -1,0 +1,1 @@
+ALTER TABLE "vendor" ADD COLUMN "hidden_faq_templates" text[] DEFAULT '{}'::text[] NOT NULL;

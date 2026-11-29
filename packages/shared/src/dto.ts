@@ -66,6 +66,8 @@ export type VendorOwnerDTO = VendorPublicDTO & {
   reviewedAt: string | null;
   phone: string | null;
   email: string | null;
+  /** Ready FAQ questions (FAQ_TEMPLATES keys) the vendor deleted. */
+  hiddenFaqTemplates: string[];
 };
 
 // ---------- admin ----------
@@ -198,6 +200,10 @@ export type WeddingPaymentDTO = {
   amountAgorot: number;
   dueDate: string | null;
   paidAt: string | null;
+  /** Business name when the vendor reported this payment from their CRM (read-only for the couple). */
+  reportedBy: string | null;
+  /** The vendor's note on a reported payment. */
+  note: string | null;
 };
 
 export type BudgetItemDTO = {
@@ -270,7 +276,14 @@ export type ConversationDetail = {
 };
 
 // ---------- CRM (spec §10, §13) ----------
-export type LeadPaymentDTO = { id: string; title: string; amountAgorot: number; dueDate: string | null; paidAt: string | null };
+export type LeadPaymentDTO = {
+  id: string;
+  title: string;
+  amountAgorot: number;
+  dueDate: string | null;
+  paidAt: string | null;
+  note: string | null;
+};
 
 export type CalendarEntryDTO = {
   id: string;

@@ -107,6 +107,7 @@ export const atEnd = (n: number) => (isWeb ? { left: n } : { end: n });
 export const borderAtStart = (width: number, color: string) =>
   isWeb ? { borderRightWidth: width, borderRightColor: color } : { borderStartWidth: width, borderStartColor: color };
 export const padAtStart = (n: number) => (isWeb ? { paddingRight: n } : { paddingStart: n });
+export const padAtEnd = (n: number) => (isWeb ? { paddingLeft: n } : { paddingEnd: n });
 
 /** Curated photography (Unsplash) for decorative surfaces. */
 export const photo = (id: string, w = 1200) => `https://images.unsplash.com/photo-${id}?w=${w}&q=75&auto=format&fit=crop`;

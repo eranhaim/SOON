@@ -97,6 +97,7 @@ export async function loadVendor(row: VendorRow): Promise<VendorOwnerDTO> {
       sortOrder: p.sortOrder,
     })),
     faqs: faqs.map((f) => ({ id: f.id, question: f.question, answer: f.answer, templateKey: f.templateKey, sortOrder: f.sortOrder })),
+    hiddenFaqTemplates: row.hiddenFaqTemplates,
   };
 }
 
@@ -111,6 +112,7 @@ function toPublic(v: VendorOwnerDTO): VendorPublicDTO {
     contactFirstName: _f,
     plan: _pl,
     planActiveUntil: _pa,
+    hiddenFaqTemplates: _h,
     ...pub
   } = v;
   return pub;
@@ -368,6 +370,51 @@ export async function vendorRoutes(app: FastifyInstance) {
     const ctx = await requireOwnVendor(request, reply);
     if (!ctx) return;
     await db.delete(vendorFaq).where(and(eq(vendorFaq.vendorId, ctx.vendor.id), eq(vendorFaq.templateKey, request.params.key)));
+    return reloadOwn(ctx.vendor.id);
+  });
+
+  /** A ready question with the vendor's own wording (question and / or free-text answer). */
+  app.put<{ Params: { key: string } }>('/api/vendors/me/faqs/template/:key/text', async (request, reply) => {
+    const ctx = await requireOwnVendor(request, reply);
+    if (!ctx) return;
+    const tpl = faqTemplatesFor(ctx.vendor.categorySlug).find((t) => t.key === request.params.key);
+    if (!tpl) return reply.status(404).send({ error: 'Unknown question' });
+    const body = await parseBody(vendorFaqInputSchema, request.body, reply);
+    if (!body) return;
+    await db
+      .insert(vendorFaq)
+      .values({
+        vendorId: ctx.vendor.id,
+        question: body.question,
+        answer: body.answer,
+        templateKey: tpl.key,
+        sortOrder: await nextSortOrder(vendorFaq, ctx.vendor.id),
+      })
+      .onConflictDoUpdate({ target: [vendorFaq.vendorId, vendorFaq.templateKey], set: { question: body.question, answer: body.answer } });
+    return reloadOwn(ctx.vendor.id);
+  });
+
+  /** Delete a ready question: its answer goes, and the question is not offered again. */
+  app.post<{ Params: { key: string } }>('/api/vendors/me/faqs/template/:key/hide', async (request, reply) => {
+    const ctx = await requireOwnVendor(request, reply);
+    if (!ctx) return;
+    const key = request.params.key;
+    if (!faqTemplatesFor(ctx.vendor.categorySlug).some((t) => t.key === key)) return reply.status(404).send({ error: 'Unknown question' });
+    await db.transaction(async (tx) => {
+      await tx.delete(vendorFaq).where(and(eq(vendorFaq.vendorId, ctx.vendor.id), eq(vendorFaq.templateKey, key)));
+      await tx
+        .update(vendor)
+        .set({ hiddenFaqTemplates: sql`array_append(array_remove(${vendor.hiddenFaqTemplates}, ${key}::text), ${key}::text)` })
+        .where(eq(vendor.id, ctx.vendor.id));
+    });
+    return reloadOwn(ctx.vendor.id);
+  });
+
+  /** Offer the deleted ready questions again. */
+  app.post('/api/vendors/me/faqs/hidden/restore', async (request, reply) => {
+    const ctx = await requireOwnVendor(request, reply);
+    if (!ctx) return;
+    await db.update(vendor).set({ hiddenFaqTemplates: [] }).where(eq(vendor.id, ctx.vendor.id));
     return reloadOwn(ctx.vendor.id);
   });
 

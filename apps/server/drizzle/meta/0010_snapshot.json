@@ -1,5 +1,5 @@
 {
-  "id": "f2878246-30d2-4f23-bc4a-42d5103d797b",
+  "id": "8000a382-5e21-45de-87c0-bbca263f6af0",
   "prevId": "a4b32a60-5c83-4a21-9dfc-d50c79ebcbee",
   "version": "7",
   "dialect": "postgresql",
@@ -2540,6 +2540,13 @@
           "notNull": true,
           "default": false
         },
+        "hidden_faq_templates": {
+          "name": "hidden_faq_templates",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
         "plan": {
           "name": "plan",
           "type": "text",
@@ -3540,12 +3547,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "handle": {
-          "name": "handle",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3564,15 +3565,7 @@
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "wedding_handle_uq": {
-          "name": "wedding_handle_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "handle"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
