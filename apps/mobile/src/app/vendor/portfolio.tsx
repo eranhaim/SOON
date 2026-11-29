@@ -5,16 +5,23 @@ import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } f
 
 import { MIN_GALLERY_PHOTOS, type UploadPurpose } from '@soon/shared';
 
+import { ImageCropper, needsCrop } from '@/components/ImageCropper';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { IconButton, SectionTitle } from '@/components/ui';
+import { COVER_ASPECT } from '@/components/VendorPage';
 import { errorMessage } from '@/lib/api';
 import { confirm, notify } from '@/lib/confirm';
-import { pickImages, uploadImage } from '@/lib/upload';
+import { pickImage, pickImages, uploadImage, type CropRect, type PickedImage } from '@/lib/upload';
 import { useOwnVendor } from '@/lib/vendor-context';
 import { atEnd, colors, hairline, space } from '@/theme/tokens';
 
 const MAX_GALLERY = 60;
+
+type Single = 'cover' | 'logo';
+
+/** Each single photo is cropped to the shape it is shown in: the page hero, and the round logo. */
+const ASPECT: Record<Single, number> = { cover: COVER_ASPECT, logo: 1 };
 
 /** Cover, logo and gallery (spec §9: gallery). */
 export default function Portfolio() {
@@ -22,15 +29,21 @@ export default function Portfolio() {
   const window = useWindowDimensions();
   const width = Math.min(window.width, 720) - space.lg * 2;
   const tile = (width - space.sm * 2) / 3;
-  const [busy, setBusy] = useState<null | 'cover' | 'logo' | { done: number; total: number }>(null);
+  const [busy, setBusy] = useState<null | Single | { done: number; total: number }>(null);
+  const [cropping, setCropping] = useState<{ kind: Single; image: PickedImage } | null>(null);
 
-  async function replaceSingle(kind: 'cover' | 'logo') {
-    const [uri] = await pickImages();
-    if (!uri) return;
+  async function replaceSingle(kind: Single) {
+    const image = await pickImage();
+    if (!image) return;
+    if (needsCrop(image, ASPECT[kind])) setCropping({ kind, image });
+    else await uploadSingle(kind, image.uri);
+  }
+
+  async function uploadSingle(kind: Single, uri: string, crop?: CropRect) {
     setBusy(kind);
     try {
       const purpose: UploadPurpose = kind === 'cover' ? 'vendor-cover' : 'vendor-logo';
-      const url = await uploadImage(uri, purpose);
+      const url = await uploadImage(uri, purpose, crop);
       await mutate('/api/vendors/me', { method: 'PATCH', json: kind === 'cover' ? { coverUrl: url } : { logoUrl: url } });
     } catch (err) {
       notify('ההעלאה נכשלה', errorMessage(err));
@@ -85,7 +98,7 @@ export default function Portfolio() {
     <Screen title="תיק עבודות" back backTo="/vendor/business">
       <View style={{ gap: space.sm }}>
         <SectionTitle>תמונת קאבר</SectionTitle>
-        <Pressable onPress={() => replaceSingle('cover')} style={[styles.cover, { height: width * 0.56 }]} accessibilityRole="button">
+        <Pressable onPress={() => replaceSingle('cover')} style={[styles.cover, { height: width / COVER_ASPECT }]} accessibilityRole="button">
           {vendor.coverUrl ? <Image source={vendor.coverUrl} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
           <View style={styles.overlay}>
             {busy === 'cover' ? (
@@ -158,6 +171,20 @@ export default function Portfolio() {
           ) : null}
         </View>
       </View>
+
+      {cropping ? (
+        <ImageCropper
+          image={cropping.image}
+          aspect={ASPECT[cropping.kind]}
+          round={cropping.kind === 'logo'}
+          title={cropping.kind === 'cover' ? 'מיקום תמונת הקאבר' : 'מיקום הלוגו'}
+          onCancel={() => setCropping(null)}
+          onConfirm={(crop) => {
+            setCropping(null);
+            void uploadSingle(cropping.kind, cropping.image.uri, crop);
+          }}
+        />
+      ) : null}
     </Screen>
   );
 }
