@@ -66,6 +66,15 @@ export const auth = betterAuth({
       bannedAt: { type: 'date', required: false, input: false },
     },
   },
+  advanced: {
+    ipAddress: {
+      // Requests pass the host Caddy (which sets X-Forwarded-For to the visitor and ignores
+      // what the visitor sends) and the web container's Caddy (which adds the Docker address).
+      // Skipping these private hops gives the visitor's own IP, so sign-in rate limits are
+      // per visitor instead of one bucket for everybody.
+      trustedProxies: ['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '::1/128', 'fc00::/7'],
+    },
+  },
   account: {
     accountLinking: {
       // Signing in with Google to an email that already has an account links Google to it,
