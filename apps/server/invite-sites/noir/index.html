@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>הזמנה לחתונה</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500&family=Noto+Serif+Hebrew:wdth,wght@62.5..100,200..700&display=swap" rel="stylesheet">
+<script>
+/* Motion is opt-in: reduced-motion users (and a page whose scripts fail) get the full static page. */
+(function () {
+  var d = document.documentElement;
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  d.classList.add('motion');
+  setTimeout(function () { if (!d.classList.contains('ready')) d.classList.remove('motion'); }, 6000);
+})();
+</script>
+<style>
+:root{
+  --black:#000; --smoke:#0E0B07; --panel:#120F0A;
+  --champagne:#EADFC7; --ash:#9A907F; --gold:#CFA95E; --gold-hi:#F4E3B0; --gold-lo:#7C5A23;
+  --hair:rgba(207,169,94,.38); --hair-soft:rgba(207,169,94,.18);
+  --foil:linear-gradient(180deg,#FBEFC8 0%,#E6C887 26%,#B0853B 52%,#EDD394 72%,#8F6729 100%);
+  --display:'Noto Serif Hebrew','Frank Ruhl Libre',Georgia,serif;
+  --sans:'Heebo',system-ui,sans-serif;
+  --ease-out:cubic-bezier(0.23,1,0.32,1);
+}
+*,*::before,*::after{box-sizing:border-box}
+*{margin:0;padding:0}
+html{background:var(--black);-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{background:var(--black);color:var(--champagne);font-family:var(--sans);font-weight:300;font-size:1.0625rem;line-height:1.75;
+  overflow-x:hidden;overflow-x:clip;-webkit-font-smoothing:antialiased}
+img{display:block;max-width:100%}
+a{color:inherit}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.foil{background:var(--foil);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
+.foil.splitting{background:none}
+.venue-name.foil{background-size:100% 1.1em;background-repeat:repeat-y}
+.end-names.foil{background-size:100% 1.05em;background-repeat:repeat-y}
+.foil .ch{background:var(--foil);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;padding-bottom:.08em}
+
+/* film grain: one tile, shifted in steps on the compositor */
+.grain{position:fixed;top:-50%;left:-50%;width:200%;height:200%;pointer-events:none;z-index:70;opacity:.09;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .95 0 0 0 0 .85 0 0 0 1.6 -.75'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+html.motion .grain{animation:grain .9s steps(3) infinite}
+@keyframes grain{0%{transform:translate3d(0,0,0)}33%{transform:translate3d(-4%,3%,0)}66%{transform:translate3d(3%,-5%,0)}100%{transform:translate3d(-2%,4%,0)}}
+
+.ribbon{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:50%;transform:translateX(-50%);z-index:80;pointer-events:none;
+  background:var(--foil);color:#1A1307;font-size:.85rem;font-weight:500;padding:.25rem .95rem;border-radius:2px}
+
+/* ---------- hero: title card ---------- */
+.hero{position:relative;height:100vh;height:100svh;min-height:560px;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;text-align:center;isolation:isolate}
+.hero-bg{position:absolute;inset:0;z-index:-1;will-change:transform}
+.hero-bg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:grayscale(1) sepia(.28) brightness(.42) contrast(1.12)}
+.hero-bg::after{content:"";position:absolute;inset:0;background:radial-gradient(75% 60% at 50% 50%,transparent 0%,rgba(0,0,0,.55) 70%,#000 100%)}
+.glow{position:absolute;left:50%;top:50%;width:150vmax;height:150vmax;transform:translate(-50%,-50%);
+  background:radial-gradient(circle,rgba(176,133,59,.20) 0%,rgba(176,133,59,.06) 28%,transparent 55%)}
+.deco{position:absolute;left:50%;top:50%;width:max(130vmin,760px);height:max(130vmin,760px);margin:calc(max(130vmin,760px) / -2) 0 0 calc(max(130vmin,760px) / -2);overflow:visible}
+.deco line,.deco circle{stroke:var(--gold);fill:none;vector-effect:non-scaling-stroke}
+.hero-in{position:relative;width:100%;padding:0 1.25rem;display:flex;flex-direction:column;align-items:center}
+.credit{font-size:clamp(.95rem,3.4vw,1.15rem);color:var(--ash);letter-spacing:.08em;margin-bottom:clamp(.6rem,2svh,1.2rem)}
+.names{font-family:var(--display);font-weight:300;font-stretch:72%;line-height:.98;display:flex;flex-direction:column;align-items:center;width:100%}
+.nl{display:block;width:100%}
+.nm{display:block;width:100%;font-size:clamp(4.4rem,25vw,12.5rem);white-space:nowrap;padding:.04em .08em .1em}
+.rings{display:block;width:clamp(78px,22vw,130px);height:auto;margin:clamp(.1rem,1svh,.6rem) auto;overflow:visible}
+.rings .r{fill:none;stroke-width:3;stroke-linecap:round}
+.rings .gap{fill:none;stroke:#000;stroke-width:7}
+.rings .gem{stroke-width:.8}
+.hero-meta{display:flex;flex-direction:column;align-items:center;margin-top:clamp(1rem,3.2svh,2rem)}
+.rule{width:min(56vw,260px);height:1px;background:linear-gradient(90deg,transparent,var(--gold),transparent);margin-bottom:clamp(.9rem,2.4svh,1.4rem)}
+.date{font-family:var(--display);font-weight:300;font-size:clamp(1.4rem,5.6vw,2.1rem);letter-spacing:.16em;color:var(--champagne);direction:ltr;font-variant-numeric:tabular-nums}
+.hdate{font-family:var(--display);font-size:clamp(1rem,3.6vw,1.25rem);color:var(--gold);margin-top:.2rem}
+.venue-line{font-size:.98rem;color:var(--ash);margin-top:.3rem;max-width:30rem}
+.bars{position:absolute;inset:0;pointer-events:none;z-index:3}
+.bar{position:absolute;left:0;right:0;height:50.5%;background:#000;display:block}
+.bar.t{top:0;transform:translateY(-88%)}
+.bar.b{bottom:0;transform:translateY(88%)}
+.bar.t::after,.bar.b::after{content:"";position:absolute;left:0;right:0;height:1px;background:var(--hair-soft)}
+.bar.t::after{bottom:0}.bar.b::after{top:0}
+.cue{position:absolute;bottom:calc(7.5% + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:4;font-size:.85rem;color:var(--ash);
+  display:flex;flex-direction:column;align-items:center;gap:.45rem}
+.cue i{display:block;width:1px;height:30px;background:linear-gradient(var(--gold),transparent);transform-origin:top}
+html.motion .cue i{animation:cue 5s var(--ease-out) 3s infinite}
+@keyframes cue{0%{transform:scaleY(.2);opacity:0}12%{transform:scaleY(1);opacity:1}30%,100%{transform:scaleY(1) translateY(10px);opacity:0}}
+
+/* ---------- scenes ---------- */
+main{position:relative;z-index:2}
+.scene{position:relative;padding:clamp(5rem,14vh,9rem) 1.5rem;text-align:center}
+.title{font-family:var(--display);font-weight:300;font-stretch:85%;font-size:clamp(2.2rem,9vw,3.8rem);line-height:1.1;color:var(--champagne);margin-bottom:1.6rem}
+
+/* countdown: a film leader */
+.leader{position:relative;width:min(84vw,420px);aspect-ratio:1;margin:0 auto}
+.leader svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.leader .ln{fill:none;stroke:var(--gold);stroke-width:1;vector-effect:non-scaling-stroke}
+.leader .ln.dim{stroke:var(--hair)}
+.sweep{transform-origin:0 0;transform-box:view-box}
+html.motion .sweep{transition:transform 1s linear}
+.sweep path{fill:url(#sweepGrad)}
+.sweep line{stroke:var(--gold-hi);stroke-width:1.2;vector-effect:non-scaling-stroke}
+.leader-num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.days{font-family:var(--display);font-weight:200;font-stretch:70%;font-size:clamp(6rem,34vw,13rem);line-height:.9;font-variant-numeric:tabular-nums;direction:ltr}
+.days-l{font-size:1rem;color:var(--ash);margin-top:.2rem;letter-spacing:.06em}
+.hms{display:flex;justify-content:center;gap:clamp(1.6rem,8vw,3.4rem);margin-top:2rem}
+.hms div{display:flex;flex-direction:column;align-items:center}
+.hms b{font-family:var(--display);font-weight:300;font-size:clamp(1.9rem,7.6vw,2.8rem);line-height:1.1;font-variant-numeric:tabular-nums;color:var(--champagne)}
+.hms small{font-size:.82rem;color:var(--ash);letter-spacing:.06em}
+.cd-msg{font-family:var(--display);font-weight:300;font-size:clamp(2rem,8vw,3rem);line-height:1.2;max-width:72%}
+.cd-when{margin-top:2rem;color:var(--ash)}
+.cd-when .h{color:var(--gold);font-family:var(--display)}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.6rem;min-height:48px;padding:.55rem 1.5rem;border:1px solid var(--hair);border-radius:2px;
+  background:transparent;color:var(--champagne);font:inherit;font-size:1rem;font-weight:400;text-decoration:none;cursor:pointer;
+  transition:transform 160ms var(--ease-out),background-color 200ms ease,color 200ms ease,border-color 200ms ease}
+.btn:active{transform:scale(.97)}
+.btn svg{width:18px;height:18px;flex:none}
+.btn-gold{background:var(--foil);color:#1A1307;border-color:transparent;font-weight:500}
+@media (hover:hover) and (pointer:fine){
+  .btn:hover{border-color:var(--gold);background:rgba(207,169,94,.1)}
+  .btn-gold:hover{background:var(--foil);filter:brightness(1.08)}
+}
+.btn-row{display:flex;flex-wrap:wrap;gap:.75rem;justify-content:center;margin-top:1.8rem}
+
+/* invitation words */
+.words{padding-block:clamp(6rem,18vh,11rem)}
+.w-open{font-family:var(--display);font-weight:400;font-stretch:85%;font-size:clamp(1.3rem,5vw,1.9rem);color:var(--gold);margin-bottom:1.4rem}
+.w-body{font-family:var(--display);font-weight:300;font-size:clamp(1.75rem,7vw,3.3rem);line-height:1.4;max-width:22ch;margin:0 auto;color:var(--champagne)}
+.w-close{font-family:var(--display);font-weight:300;font-size:clamp(1.3rem,5vw,1.9rem);color:var(--gold);margin-top:1.6rem}
+
+/* story: flashback */
+.story-frame{position:relative;width:min(78vw,380px);aspect-ratio:4/5;margin:0 auto 2.4rem;overflow:hidden}
+.story-frame::after{content:"";position:absolute;inset:10px;border:1px solid var(--hair);pointer-events:none}
+.story-frame img{position:absolute;left:0;top:-10%;width:100%;height:120%;object-fit:cover;filter:grayscale(1) sepia(.3) brightness(.78) contrast(1.08)}
+.quote{font-family:var(--display);font-weight:200;font-size:9rem;line-height:.6;height:4.2rem;color:var(--gold);opacity:.85}
+.story-text{max-width:32rem;margin:0 auto;font-size:1.12rem;line-height:1.95;color:var(--champagne)}
+.story-text p+p{margin-top:1em}
+
+/* reel: schedule as a film strip */
+.reel{padding:0}
+.reel-pin{height:100vh;height:100svh;display:flex;flex-direction:column;justify-content:center;overflow:hidden;padding:4rem 0 3rem}
+.reel .title{padding-inline:1.5rem}
+.strip-vp{overflow:hidden;width:100%}
+.strip{--fw:min(74vw,400px);list-style:none;display:flex;width:max-content;padding-inline:calc((100vw - var(--fw)) / 2);}
+.reel.static .strip,html:not(.motion) .reel .strip{width:auto;flex-wrap:wrap;justify-content:center;padding-inline:1rem;gap:1rem}
+.reel.static .frame+.frame,html:not(.motion) .reel .frame+.frame{border:0}
+.frame{width:var(--fw);flex:none;background:#0B0906;padding:30px 0;position:relative}
+.frame::before,.frame::after{content:"";position:absolute;left:0;right:0;height:14px;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='14'%3E%3Crect x='6' y='2' width='12' height='10' rx='2' fill='%23EADFC7' fill-opacity='.13'/%3E%3C/svg%3E") repeat-x 0 0/24px 14px}
+.frame::before{top:8px}.frame::after{bottom:8px}
+.frame+.frame{border-inline-start:6px solid #000}
+.frame-in{height:min(46svh,380px);margin:0 10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4rem;padding:1rem;
+  background:radial-gradient(90% 70% at 50% 40%,#2A2114 0%,#120E08 70%);border:1px solid var(--hair-soft)}
+.f-no{font-size:.8rem;color:var(--ash);letter-spacing:.12em;direction:ltr}
+.f-time{font-family:var(--display);font-weight:200;font-stretch:72%;font-size:clamp(4rem,19vw,6.6rem);line-height:1;font-variant-numeric:tabular-nums;direction:ltr}
+.f-label{font-family:var(--display);font-weight:300;font-size:clamp(1.3rem,5vw,1.7rem);line-height:1.3;color:var(--champagne);max-width:90%;overflow-wrap:anywhere}
+.reel-progress{width:min(60vw,320px);height:1px;background:var(--hair-soft);margin:2rem auto 0;overflow:hidden}
+.reel-progress i{display:block;height:100%;background:var(--gold);transform-origin:100% 50%;transform:scaleX(0)}
+.reel.static .reel-pin,html:not(.motion) .reel .reel-pin{height:auto;padding:clamp(5rem,14vh,9rem) 0}
+.reel.static .reel-progress,html:not(.motion) .reel .reel-progress{display:none}
+
+/* venue */
+.fan{width:min(90vw,460px);height:auto;margin:0 auto 1.2rem;display:block;overflow:visible}
+.fan path,.fan line{fill:none;stroke:var(--gold);stroke-width:1;vector-effect:non-scaling-stroke}
+.fan .dim{stroke:var(--hair)}
+.venue-name{font-family:var(--display);font-weight:300;font-stretch:80%;font-size:clamp(2.4rem,10vw,4.4rem);line-height:1.1;overflow-wrap:anywhere;padding-bottom:.08em}
+.venue-addr{color:var(--ash);margin-top:.6rem;overflow-wrap:anywhere}
+
+/* credits */
+.credits-list{max-width:30rem;margin:0 auto;display:grid;gap:2.2rem}
+.credits-list dt{font-size:.9rem;color:var(--gold);letter-spacing:.08em;margin-bottom:.3rem}
+.credits-list dd{font-family:var(--display);font-weight:300;font-size:clamp(1.2rem,4.6vw,1.5rem);line-height:1.55;white-space:pre-line;overflow-wrap:anywhere}
+
+/* rsvp */
+.panel{position:relative;max-width:32rem;margin:0 auto;padding:clamp(2.4rem,8vw,3.4rem) clamp(1.3rem,6vw,2.8rem);background:var(--panel);border:1px solid var(--hair-soft)}
+.panel::before{content:"";position:absolute;inset:7px;border:1px solid var(--hair-soft);pointer-events:none}
+.lede{color:var(--ash);margin-top:-.8rem;margin-bottom:2rem}
+form{display:grid;gap:1.35rem;text-align:start}
+.field{display:grid;gap:.35rem}
+.field>span,legend{font-size:.92rem;color:var(--ash);letter-spacing:.02em}
+input,textarea{font:inherit;font-size:1.08rem;font-weight:300;color:var(--champagne);background:transparent;border:0;border-bottom:1px solid var(--hair);border-radius:0;padding:.45rem .1rem;width:100%;
+  transition:border-color 200ms ease}
+input:focus,textarea:focus{outline:none;border-bottom-color:var(--gold);box-shadow:0 1px 0 var(--gold)}
+input[type=tel]{text-align:right}
+textarea{resize:vertical;min-height:3.2rem;line-height:1.6}
+fieldset{border:0;display:grid;gap:.55rem}
+.att-opts{display:grid;gap:.5rem}
+.att-opts label{position:relative;display:block;cursor:pointer}
+.att-opts input{position:absolute;opacity:0;width:1px;height:1px}
+.att-opts span{display:flex;align-items:center;gap:.75rem;min-height:48px;padding:.5rem .95rem;border:1px solid var(--hair-soft);
+  transition:background-color 200ms ease,border-color 200ms ease}
+.att-opts span::before{content:"";width:12px;height:12px;transform:rotate(45deg);border:1px solid var(--ash);flex:none;transition:background-color 200ms ease,border-color 200ms ease}
+.att-opts input:checked+span{border-color:var(--gold);background:rgba(207,169,94,.08)}
+.att-opts input:checked+span::before{background:var(--gold);border-color:var(--gold)}
+.att-opts input:focus-visible+span{outline:2px solid var(--gold);outline-offset:2px}
+.stepper{display:flex;align-items:center;gap:1rem}
+.stepper button{width:44px;height:44px;border:1px solid var(--hair);background:transparent;color:var(--champagne);font:inherit;font-size:1.3rem;line-height:1;cursor:pointer;transition:transform 160ms var(--ease-out)}
+.stepper button:active{transform:scale(.94)}
+.stepper button:disabled{opacity:.3;cursor:default}
+.stepper output{font-family:var(--display);font-weight:300;font-size:1.8rem;min-width:2ch;text-align:center;font-variant-numeric:tabular-nums}
+.form-err{color:#F0A08C;font-size:.98rem}
+form .btn-gold{width:100%;margin-top:.4rem}
+form .btn-gold[aria-busy=true]{opacity:.7;pointer-events:none}
+.thanks{text-align:center;padding:1rem 0}
+.thanks svg{width:120px;margin:0 auto 1.2rem}
+.thanks h3{font-family:var(--display);font-weight:300;font-size:2.2rem;line-height:1.2;margin-bottom:.5rem}
+.thanks p{color:var(--ash)}
+.thanks:focus{outline:none}
+
+.gift p{max-width:26rem;margin:0 auto;color:var(--ash)}
+
+/* end card */
+.end{padding-block:clamp(6rem,18vh,10rem) 3rem}
+.end .rings{width:clamp(110px,30vw,170px);margin-bottom:2rem}
+.end-line{font-family:var(--display);font-weight:300;font-size:clamp(1.3rem,5vw,1.9rem);color:var(--gold)}
+.end-names{font-family:var(--display);font-weight:300;font-stretch:72%;font-size:clamp(3.2rem,15vw,7.5rem);line-height:1.05;margin-top:.8rem;overflow-wrap:anywhere;padding-bottom:.1em}
+.end-date{color:var(--ash);margin-top:.6rem;letter-spacing:.08em}
+footer{position:relative;z-index:2;text-align:center;padding:2.5rem 1rem calc(2rem + env(safe-area-inset-bottom));font-size:.82rem;color:var(--ash)}
+footer a{text-decoration:none;border-bottom:1px solid var(--hair)}
+
+html.motion:not(.ready) .hero-in,html.motion:not(.ready) main,html.motion:not(.ready) footer,html.motion:not(.ready) .cue{visibility:hidden}
+
+@media (min-width:900px){
+  body{font-size:1.125rem}
+  .nm{font-size:clamp(6rem,11.5vw,13rem)}
+  .names{flex-direction:row;justify-content:center;align-items:center;gap:2.4vw}
+  .nl{width:auto;max-width:40vw}
+  .rings{margin:0}
+  .story-sec{display:grid;grid-template-columns:minmax(0,34rem) auto;justify-content:center;align-items:center;column-gap:6vw;text-align:start}
+  .story-sec .story-frame,.story-sec .quote{grid-column:2;grid-row:1/3;margin:0}
+  .story-sec .title{grid-column:1}
+  .story-sec .story-text{grid-column:1;margin:0}
+  .story-sec .story-frame{width:380px}
+  .story-sec .quote{font-size:16rem;height:auto;align-self:start}
+}
+@media (prefers-reduced-motion:reduce){.grain{animation:none}}
+</style>
+<script>window.__SOON__ = /*__SOON_DATA__*/null;</script>
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+<div class="ribbon" id="ribbon" hidden>תצוגה מקדימה</div>
+
+<header class="hero" id="hero">
+  <div class="hero-bg" id="heroBg" aria-hidden="true">
+    <div class="glow"></div>
+    <svg class="deco" id="deco" viewBox="-500 -500 1000 1000"></svg>
+  </div>
+  <div class="hero-in">
+    <p class="credit"><span id="credit">החתונה של</span></p>
+    <h1 class="names" id="names">
+      <span class="nl" id="nl1"><span class="nm foil" id="n1"></span></span>
+      <span class="sr"> ו</span>
+      <span class="nl" id="ringsWrap" aria-hidden="true"><svg class="rings" id="rings" viewBox="0 0 120 84"></svg></span>
+      <span class="nl" id="nl2"><span class="nm foil" id="n2"></span></span>
+    </h1>
+    <div class="hero-meta" id="heroMeta">
+      <div class="rule" id="rule"></div>
+      <p class="date" id="date"></p>
+      <p class="hdate" id="hdate"></p>
+      <p class="venue-line" id="venueLine"></p>
+    </div>
+  </div>
+  <div class="bars" aria-hidden="true"><i class="bar t" id="barT"></i><i class="bar b" id="barB"></i></div>
+  <div class="cue" id="cue" aria-hidden="true"><span>גללו</span><i></i></div>
+</header>
+
+<main>
+  <section class="scene countdown" id="countdown" aria-label="ספירה לאחור">
+    <div class="leader">
+      <svg id="leaderSvg" viewBox="-200 -200 400 400" aria-hidden="true">
+        <defs><linearGradient id="sweepGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#CFA95E" stop-opacity="0"/><stop offset="1" stop-color="#CFA95E" stop-opacity=".22"/></linearGradient></defs>
+        <g class="sweep" id="sweep"><path d="M0 0L0 -188A188 188 0 0 0 -94 -162.8Z"/><line x1="0" y1="0" x2="0" y2="-188"/></g>
+        <circle class="ln" r="190"/><circle class="ln dim" r="160"/>
+        <line class="ln dim" x1="-200" y1="0" x2="200" y2="0"/><line class="ln dim" x1="0" y1="-200" x2="0" y2="200"/>
+      </svg>
+      <div class="leader-num" id="cd" role="timer" aria-live="off">
+        <span class="days foil" id="cdDays">0</span>
+        <span class="days-l">ימים</span>
+      </div>
+    </div>
+    <div class="hms" id="hms">
+      <div><b id="cdH">00</b><small>שעות</small></div>
+      <div><b id="cdM">00</b><small>דקות</small></div>
+      <div><b id="cdS">00</b><small>שניות</small></div>
+    </div>
+    <p class="cd-when"><span id="cdDate"></span><br><span class="h" id="cdHDate"></span></p>
+    <div class="btn-row"><a class="btn" id="calLink" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="1"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+      הוספה ליומן</a></div>
+  </section>
+
+  <section class="scene words" id="words">
+    <p class="w-open" id="invOpen"></p>
+    <p class="w-body" id="invBody"></p>
+    <p class="w-close" id="invClose"></p>
+  </section>
+
+  <section class="scene story-sec" id="storySec">
+    <div class="quote" id="quote" aria-hidden="true">”</div>
+    <h2 class="title">איך הכול התחיל</h2>
+    <div class="story-text" id="story"></div>
+  </section>
+
+  <section class="scene reel" id="reel">
+    <div class="reel-pin" id="reelPin">
+      <h2 class="title">סדר הערב</h2>
+      <div class="strip-vp"><ol class="strip" id="strip"></ol></div>
+      <div class="reel-progress" aria-hidden="true"><i id="reelBar"></i></div>
+    </div>
+  </section>
+
+  <section class="scene venue" id="venueSec">
+    <svg class="fan" id="fan" viewBox="-220 -150 440 160" aria-hidden="true"></svg>
+    <h2 class="venue-name foil" id="venueName"></h2>
+    <p class="venue-addr" id="venueAddr"></p>
+    <div class="btn-row">
+      <a class="btn" id="wazeLink" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M5 15.5c-1.2-.6-1.8-1.6-1.5-2.6C4.3 9 7.6 5.5 12.4 5.5c4.4 0 7.6 3.1 7.6 6.8 0 3.4-2.7 5.6-6 5.6H10"/><circle cx="8.5" cy="18.5" r="1.6"/><circle cx="16" cy="18.5" r="1.6"/><path d="M10.5 10.5h.01M15 10.5h.01" stroke-width="2.2" stroke-linecap="round"/></svg>
+        ניווט ב-Waze</a>
+      <a class="btn" id="mapsLink" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></svg>
+        Google Maps</a>
+    </div>
+  </section>
+
+  <section class="scene credits" id="detailsSec">
+    <h2 class="title">כדאי לדעת</h2>
+    <dl class="credits-list" id="details"></dl>
+  </section>
+
+  <section class="scene rsvp" id="rsvpSec">
+    <div class="panel" id="rsvpCard">
+      <div id="rsvpFormWrap">
+        <h2 class="title">אישור הגעה</h2>
+        <p class="lede">נשמח לדעת אם תגיעו</p>
+        <form id="rsvpForm" novalidate>
+          <label class="field"><span>שם מלא</span><input name="name" id="fName" maxlength="80" autocomplete="name" required></label>
+          <label class="field"><span>טלפון</span><input name="phone" id="fPhone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" dir="ltr"></label>
+          <fieldset>
+            <legend>תגיעו?</legend>
+            <div class="att-opts">
+              <label><input type="radio" name="attending" value="yes" checked><span>נגיע בשמחה</span></label>
+              <label><input type="radio" name="attending" value="maybe"><span>עוד לא בטוחים</span></label>
+              <label><input type="radio" name="attending" value="no"><span>לא נוכל להגיע</span></label>
+            </div>
+          </fieldset>
+          <div class="field" id="partyField">
+            <span id="partyLabel">כמה תהיו?</span>
+            <div class="stepper" role="group" aria-labelledby="partyLabel">
+              <button type="button" id="psMinus" aria-label="פחות אורחים">−</button>
+              <output id="partySize" aria-live="polite">1</output>
+              <button type="button" id="psPlus" aria-label="עוד אורח">+</button>
+            </div>
+          </div>
+          <label class="field"><span>רוצים לכתוב לנו משהו?</span><textarea name="note" id="fNote" rows="2" maxlength="300"></textarea></label>
+          <p class="form-err" id="formErr" role="alert" hidden></p>
+          <button class="btn btn-gold" type="submit" id="submitBtn">שליחת אישור</button>
+        </form>
+      </div>
+      <div class="thanks" id="thanks" tabindex="-1" hidden>
+        <svg class="rings" id="thanksRings" viewBox="0 0 120 84" aria-hidden="true"></svg>
+        <h3 id="thanksTitle"></h3>
+        <p id="thanksText"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="scene gift" id="giftSec">
+    <h2 class="title">מתנה לזוג</h2>
+    <p>מי שרוצה להעניק מתנה יכול לעשות זאת כאן, בקלות ובתשלום מאובטח.</p>
+    <div class="btn-row"><a class="btn btn-gold" id="giftLink">שליחת מתנה</a></div>
+  </section>
+
+  <section class="scene end" id="endSec">
+    <svg class="rings" id="endRings" viewBox="0 0 120 84" aria-hidden="true"></svg>
+    <p class="end-line" id="closeLine"></p>
+    <p class="end-names foil" id="closeNames"></p>
+    <p class="end-date" id="closeDate"></p>
+  </section>
+</main>
+<footer><a href="https://lovesoon.online" target="_blank" rel="noopener">נוצר ב-SOON</a></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/DrawSVGPlugin.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/SplitText.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrambleTextPlugin.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* ================= data ================= */
+  var SAMPLE = {
+    mode: 'demo', slug: 'demo',
+    partner1Name: 'מאיה', partner2Name: 'יונתן',
+    weddingDate: '2027-09-09',
+    venueName: 'מלון הנמל, יפו',
+    coverUrl: null,
+    story: 'הכרנו בהקרנת חצות של "קזבלנקה" בסינמטק. היא צחקה בסצנה הלא נכונה, הוא היחיד ששם לב.\nשבע שנים, שתי דירות וכלב אחד אחר כך, אנחנו מוכנים לסצנה הבאה.',
+    details: {
+      schedule: [{ time: '19:30', label: 'קבלת פנים על הגג' }, { time: '20:45', label: 'חופה' }, { time: '21:30', label: 'ארוחת ערב' }, { time: '22:30', label: 'רחבה עד הבוקר' }],
+      venueAddress: 'רציף העלייה השנייה 1, יפו',
+      dressCode: 'שחור, זהב, ואלגנטי.', parking: 'חניון הנמל, בחינם לאורחי האירוע.', shuttles: 'הסעה מתחנת ההגנה ב-19:00.',
+      kids: null, food: 'יש מנות טבעוניות וללא גלוטן. כתבו לנו בהערה.', accessibility: null
+    },
+    invitation: { opening: 'בשמחה גדולה', body: 'אנחנו מזמינים אתכם לערב אחד שבו כל הסיפור שלנו מתחבר לרגע אחד.', closing: 'נתראה על הרחבה' },
+    rsvpEnabled: true, giftsEnabled: true
+  };
+  var D = (window.__SOON__ && typeof window.__SOON__ === 'object') ? window.__SOON__ : SAMPLE;
+  var MODE = D.mode || 'live';
+  var DET = D.details || {};
+  var INV = D.invitation || null;
+  var root = document.documentElement;
+  var NS = 'http://www.w3.org/2000/svg';
+
+  function $(id) { return document.getElementById(id); }
+  function has(s) { return typeof s === 'string' && s.trim().length > 0; }
+  function clean(s) { return has(s) ? s.trim() : ''; }
+  function setText(el, s) { el.textContent = s; }
+  function hide(el) { if (el) el.hidden = true; }
+  function enc(s) { return encodeURIComponent(s); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function S(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    if (attrs) for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  var P1 = clean(D.partner1Name) || 'אנחנו';
+  var P2 = clean(D.partner2Name);
+
+  /* ---- dates ---- */
+  function parseDate(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
+  var DATE = parseDate(D.weddingDate);
+  var SCHED = (Array.isArray(DET.schedule) ? DET.schedule : []).filter(function (s) { return s && (has(s.time) || has(s.label)); });
+  var START = (function () {
+    if (!DATE) return null;
+    var d = new Date(DATE.getTime()), h = 19, mi = 0;
+    for (var i = 0; i < SCHED.length; i++) { var m = /^(\d{1,2}):(\d{2})/.exec(clean(SCHED[i].time)); if (m) { h = +m[1]; mi = +m[2]; break; } }
+    d.setHours(h, mi, 0, 0); return d;
+  })();
+  function gem(n) {
+    var ones = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'], tens = ['', 'י', 'כ', 'ל', 'מ', 'נ', 'ס', 'ע', 'פ', 'צ'],
+      hund = ['', 'ק', 'ר', 'ש', 'ת', 'תק', 'תר', 'תש', 'תת', 'תתק'];
+    var s = hund[Math.floor(n / 100)]; n %= 100;
+    s += n === 15 ? 'טו' : n === 16 ? 'טז' : tens[Math.floor(n / 10)] + ones[n % 10];
+    return s.length === 1 ? s + '׳' : s.slice(0, -1) + '״' + s.slice(-1);
+  }
+  function hebDate(d) {
+    try {
+      var o = {};
+      new Intl.DateTimeFormat('he-IL-u-ca-hebrew', { day: 'numeric', month: 'long', year: 'numeric' }).formatToParts(d).forEach(function (p) { o[p.type] = p.value; });
+      return o.day && o.month && o.year ? gem(+o.day) + ' ב' + o.month + ' ' + gem(+o.year % 1000) : '';
+    } catch (e) { return ''; }
+  }
+  function longDate(d) {
+    try { return new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d); }
+    catch (e) { return d.getDate() + '.' + (d.getMonth() + 1) + '.' + d.getFullYear(); }
+  }
+  var LONG = DATE ? longDate(DATE) : '', HEB = DATE ? hebDate(DATE) : '';
+  var SHORT = DATE ? pad(DATE.getDate()) + '.' + pad(DATE.getMonth() + 1) + '.' + DATE.getFullYear() : '';
+
+  /* ================= content ================= */
+  document.title = P2 ? P1 + ' ו' + P2 + ' מתחתנים' : 'הזמנה לחתונה';
+  setText($('n1'), P1);
+  if (P2) setText($('n2'), P2); else { hide($('nl2')); hide($('ringsWrap')); }
+  setText($('closeNames'), P2 ? P1 + ' & ' + P2 : P1);
+  if (MODE === 'preview') $('ribbon').hidden = false;
+  if (DATE) {
+    setText($('date'), SHORT); setText($('hdate'), HEB);
+    setText($('cdDate'), LONG); setText($('cdHDate'), HEB); setText($('closeDate'), LONG);
+  } else { hide($('date')); hide($('hdate')); hide($('countdown')); hide($('closeDate')); }
+  if (has(D.venueName)) setText($('venueLine'), D.venueName.trim()); else hide($('venueLine'));
+
+  setText($('invOpen'), INV && has(INV.opening) ? INV.opening.trim() : 'בשמחה רבה');
+  setText($('invBody'), INV && has(INV.body) ? INV.body.trim() : 'אנחנו מזמינים אתכם לחגוג איתנו את יום חתונתנו.');
+  setText($('invClose'), INV && has(INV.closing) ? INV.closing.trim() : 'נשמח לראותכם');
+  setText($('closeLine'), INV && has(INV.closing) ? INV.closing.trim() : 'נתראה בחתונה');
+
+  var HAS_PHOTO = has(D.coverUrl) && /^(https?:|\/)/.test(D.coverUrl.trim());
+  if (has(D.story)) {
+    D.story.split(/[\r\n]+/).forEach(function (t) { if (!t.trim()) return; var p = document.createElement('p'); p.textContent = t.trim(); $('story').appendChild(p); });
+  } else hide($('storySec'));
+
+  // photo: hero background + the story frame
+  if (HAS_PHOTO) {
+    var img = document.createElement('img');
+    img.alt = ''; img.decoding = 'async'; img.src = D.coverUrl.trim();
+    img.onerror = function () { img.remove(); };
+    $('heroBg').insertBefore(img, $('heroBg').firstChild);
+    $('deco').style.opacity = '.45';
+    if (!$('storySec').hidden) {
+      var fig = document.createElement('figure'); fig.className = 'story-frame'; fig.id = 'storyFrame';
+      var im2 = document.createElement('img'); im2.alt = P2 ? P1 + ' ו' + P2 : P1; im2.loading = 'lazy'; im2.decoding = 'async'; im2.src = D.coverUrl.trim();
+      im2.onerror = function () { fig.remove(); $('quote').hidden = false; };
+      fig.appendChild(im2);
+      $('storySec').insertBefore(fig, $('storySec').firstChild);
+      $('quote').hidden = true;
+    }
+  }
+
+  // schedule reel
+  if (SCHED.length) {
+    SCHED.forEach(function (s, i) {
+      var li = document.createElement('li'); li.className = 'frame';
+      var fi = document.createElement('div'); fi.className = 'frame-in';
+      var no = document.createElement('span'); no.className = 'f-no'; no.textContent = (i + 1) + ' / ' + SCHED.length; fi.appendChild(no);
+      if (has(s.time)) { var t = document.createElement('span'); t.className = 'f-time foil'; t.textContent = s.time.trim(); fi.appendChild(t); }
+      if (has(s.label)) { var l = document.createElement('span'); l.className = 'f-label'; l.textContent = s.label.trim(); fi.appendChild(l); }
+      li.appendChild(fi); $('strip').appendChild(li);
+    });
+  } else hide($('reel'));
+
+  // venue
+  var addr = clean(DET.venueAddress), vname = clean(D.venueName), q = addr || vname;
+  if (q) {
+    setText($('venueName'), vname || 'המקום');
+    if (addr) setText($('venueAddr'), addr); else hide($('venueAddr'));
+    $('wazeLink').href = 'https://waze.com/ul?q=' + enc(q) + '&navigate=yes';
+    $('mapsLink').href = 'https://www.google.com/maps/search/?api=1&query=' + enc(q);
+  } else hide($('venueSec'));
+
+  // details as end credits
+  var nDetails = 0;
+  [['dressCode', 'קוד לבוש'], ['parking', 'חניה'], ['shuttles', 'הסעות'], ['kids', 'ילדים'], ['food', 'אוכל'], ['accessibility', 'נגישות']].forEach(function (p) {
+    if (!has(DET[p[0]])) return;
+    var w = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = p[1]; dd.textContent = DET[p[0]].trim(); w.appendChild(dt); w.appendChild(dd); $('details').appendChild(w); nDetails++;
+  });
+  if (!nDetails) hide($('detailsSec'));
+
+  // calendar
+  if (START) {
+    var end = new Date(START.getTime() + 5 * 3600 * 1000);
+    var stamp = function (d) { return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + 'T' + pad(d.getHours()) + pad(d.getMinutes()) + '00'; };
+    var page = /^https?:/.test(location.protocol) ? location.origin + location.pathname : '';
+    $('calLink').href = 'https://calendar.google.com/calendar/render?action=TEMPLATE' +
+      '&text=' + enc(P2 ? 'החתונה של ' + P1 + ' ו' + P2 : 'חתונה') +
+      '&dates=' + stamp(START) + '/' + stamp(end) + '&ctz=Asia/Jerusalem' +
+      (q ? '&location=' + enc(addr ? (vname ? vname + ', ' + addr : addr) : vname) : '') +
+      (page ? '&details=' + enc(page) : '');
+  } else hide($('calLink'));
+
+  if (D.giftsEnabled && MODE !== 'demo' && has(D.slug)) $('giftLink').href = '/i/' + enc(D.slug); else hide($('giftSec'));
+  if (!D.rsvpEnabled) hide($('rsvpSec'));
+
+  /* ================= art ================= */
+  // interlocked wedding bands; `uid` keeps gradient ids unique per copy
+  function rings(svg, uid) {
+    var defs = S('defs', null, svg), g = S('linearGradient', { id: 'rg' + uid, x1: '0', y1: '0', x2: '0', y2: '1' }, defs);
+    [['0', '#FBEFC8'], ['.3', '#E6C887'], ['.55', '#A97E37'], ['.78', '#EDD394'], ['1', '#8F6729']].forEach(function (s) { S('stop', { offset: s[0], 'stop-color': s[1] }, g); });
+    var st = 'url(#rg' + uid + ')';
+    var a = S('circle', { cx: 46, cy: 46, r: 26, 'class': 'r', stroke: st, transform: 'rotate(-90 46 46)' }, svg);
+    var b = S('circle', { cx: 74, cy: 46, r: 26, 'class': 'r', stroke: st, transform: 'rotate(90 74 46)' }, svg);
+    // ring A passes over ring B at the lower crossing
+    var gap = S('path', { d: 'M65.9 62.7A26 26 0 0 1 52.7 71.1', 'class': 'gap' }, svg);
+    var over = S('path', { d: 'M65.9 62.7A26 26 0 0 1 52.7 71.1', 'class': 'r', stroke: st }, svg);
+    var gem = S('path', { d: 'M46 13l5 6-5 6-5-6z', 'class': 'gem', fill: '#F7EBC6', stroke: '#8F6729' }, svg);
+    return { a: a, b: b, gap: gap, over: over, gem: gem };
+  }
+  var R_HERO = rings($('rings'), 'h'), R_END = rings($('endRings'), 'e'), R_THX = rings($('thanksRings'), 't');
+
+  // art-deco sunburst behind the title
+  var DECO = [];
+  (function () {
+    var svg = $('deco');
+    S('circle', { r: 150, opacity: '.22' }, svg); S('circle', { r: 162, opacity: '.12' }, svg);
+    for (var i = 0; i < 64; i++) {
+      var a = i / 64 * Math.PI * 2, r2 = i % 4 === 0 ? 490 : i % 2 ? 300 : 400;
+      DECO.push(S('line', { x1: (Math.cos(a) * 172).toFixed(1), y1: (Math.sin(a) * 172).toFixed(1), x2: (Math.cos(a) * r2).toFixed(1), y2: (Math.sin(a) * r2).toFixed(1), opacity: i % 4 === 0 ? '.3' : '.15' }, svg));
+    }
+  })();
+  // venue fan (rising sun)
+  var FAN = { arcs: [], rays: [] };
+  (function () {
+    var svg = $('fan');
+    [60, 110, 150].forEach(function (r, i) { FAN.arcs.push(S('path', { d: 'M' + (-r) + ' 0A' + r + ' ' + r + ' 0 0 1 ' + r + ' 0', 'class': i ? 'dim' : '' }, svg)); });
+    for (var i = 0; i <= 16; i++) {
+      var a = Math.PI + i / 16 * Math.PI, r1 = 66, r2 = i % 2 ? 140 : 205;
+      FAN.rays.push(S('line', { x1: (Math.cos(a) * r1).toFixed(1), y1: (Math.sin(a) * r1).toFixed(1), x2: (Math.cos(a) * r2).toFixed(1), y2: (Math.sin(a) * r2).toFixed(1), 'class': i % 2 ? 'dim' : '' }, svg));
+    }
+    FAN.base = S('line', { x1: -220, y1: 0, x2: 220, y2: 0 }, svg);
+  })();
+
+  /* ================= countdown ================= */
+  var cdTimer = null, sweepTurns = 0, cdOnScreen = true;
+  function tick(first) {
+    if (!START) return;
+    var diff = START.getTime() - Date.now();
+    if (diff <= 0) {
+      var today = new Date(); today.setHours(0, 0, 0, 0);
+      var cd = $('cd'); while (cd.firstChild) cd.removeChild(cd.firstChild);
+      var p = document.createElement('p'); p.className = 'cd-msg'; p.textContent = DATE.getTime() === today.getTime() ? 'היום הגדול הגיע' : 'תודה שחגגתם איתנו';
+      cd.appendChild(p); hide($('hms')); hide($('sweep'));
+      if (cdTimer) clearInterval(cdTimer);
+      return;
+    }
+    var s = Math.floor(diff / 1000);
+    if (!$('cdDays').dataset.lock) setText($('cdDays'), String(Math.floor(s / 86400)));
+    setText($('cdH'), pad(Math.floor(s % 86400 / 3600)));
+    setText($('cdM'), pad(Math.floor(s % 3600 / 60)));
+    setText($('cdS'), pad(s % 60));
+    // the leader hand marks the seconds
+    if (first) sweepTurns = (59 - s % 60) * 6;
+    else sweepTurns += 6;
+    if (cdOnScreen) $('sweep').style.transform = 'rotate(' + sweepTurns + 'deg)';
+  }
+  if (START) { tick(true); cdTimer = setInterval(tick, 1000); }
+
+  /* ================= RSVP ================= */
+  (function () {
+    var form = $('rsvpForm'), err = $('formErr'), btn = $('submitBtn'), size = 1, busy = false;
+    var out = $('partySize'), minus = $('psMinus'), plus = $('psPlus');
+    function setSize(n) { size = Math.max(1, Math.min(20, n)); out.textContent = String(size); minus.disabled = size <= 1; plus.disabled = size >= 20; }
+    setSize(1);
+    minus.addEventListener('click', function () { setSize(size - 1); });
+    plus.addEventListener('click', function () { setSize(size + 1); });
+    function attending() { var r = form.querySelector('input[name=attending]:checked'); return r ? r.value : 'yes'; }
+    form.addEventListener('change', function () { $('partyField').hidden = attending() === 'no'; });
+    function showErr(m) { err.textContent = m; err.hidden = false; }
+    function done(att) {
+      var t = { yes: ['נתראה שם', DATE ? 'האישור התקבל. מחכים לכם ב' + LONG + '.' : 'האישור התקבל. מחכים לכם.'],
+        maybe: ['תודה, רשמנו', 'כשתדעו, אפשר לעדכן אותנו שוב מכאן.'], no: ['תודה שעדכנתם', 'נרים כוסית גם לכבודכם.'] }[att];
+      setText($('thanksTitle'), t[0]);
+      setText($('thanksText'), MODE === 'demo' ? t[1] + ' (זו הזמנה לדוגמה, האישור לא נשלח.)' : t[1]);
+      $('rsvpFormWrap').hidden = true; $('thanks').hidden = false; $('thanks').focus({ preventScroll: true });
+      if (window.gsap && window.DrawSVGPlugin && root.classList.contains('motion')) {
+        gsap.timeline()
+          .fromTo([R_THX.a, R_THX.b], { drawSVG: '0%' }, { drawSVG: '100%', duration: 1.2, ease: 'power2.inOut', stagger: .12 }, 0)
+          .fromTo([R_THX.gap, R_THX.over], { autoAlpha: 0 }, { autoAlpha: 1, duration: .2 }, 1.1)
+          .fromTo(R_THX.gem, { scale: .4, autoAlpha: 0, transformOrigin: '50% 50%' }, { scale: 1, autoAlpha: 1, duration: .5, ease: 'back.out(2)', transformOrigin: '50% 50%' }, 1.1)
+          .fromTo('#thanks h3, #thanks p', { autoAlpha: 0, y: 10 }, { autoAlpha: 1, y: 0, duration: .6, stagger: .08, ease: 'power3.out' }, .5);
+      }
+      if (window.ScrollTrigger) ScrollTrigger.refresh();
+      $('rsvpCard').scrollIntoView({ block: 'center', behavior: root.classList.contains('motion') ? 'smooth' : 'auto' });
+    }
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (busy) return;
+      err.hidden = true;
+      var name = $('fName').value.trim();
+      if (name.length < 2) { showErr('נא לכתוב שם מלא'); $('fName').focus(); return; }
+      var att = attending();
+      var body = { name: name, phone: $('fPhone').value.trim() || null, attending: att, partySize: att === 'no' ? 1 : size, note: $('fNote').value.trim() || null };
+      if (MODE === 'demo') { done(att); return; }
+      busy = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'שולחים…';
+      fetch('/api/sites/' + enc(D.slug || '') + '/rsvp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then(function (r) {
+          if (r.ok) return done(att);
+          return r.json().catch(function () { return {}; }).then(function (j) {
+            showErr(r.status >= 400 && r.status < 500 && j && has(j.error) ? j.error : 'השליחה לא הצליחה. נסו שוב בעוד רגע.');
+          });
+        })
+        .catch(function () { showErr('אין חיבור לאינטרנט. בדקו את החיבור ונסו שוב.'); })
+        .then(function () { busy = false; btn.removeAttribute('aria-busy'); btn.textContent = 'שליחת אישור'; });
+    });
+  })();
+
+  /* ================= long names ================= */
+  function fitOne(el) {
+    if (!el || el.closest('[hidden]')) return;
+    el.style.fontSize = ''; el.style.whiteSpace = 'nowrap';
+    var size = parseFloat(getComputedStyle(el).fontSize), min = Math.max(30, size * .55);
+    while (el.scrollWidth > el.clientWidth + 1 && size > min) { size -= 2; el.style.fontSize = size + 'px'; }
+    if (el.scrollWidth > el.clientWidth + 1) el.style.whiteSpace = 'normal';
+  }
+  function fitNames() {
+    // the two names share one size so the title card stays balanced
+    fitOne($('n1')); fitOne($('n2'));
+    if (P2) {
+      var a = parseFloat(getComputedStyle($('n1')).fontSize), b = parseFloat(getComputedStyle($('n2')).fontSize), m = Math.min(a, b);
+      $('n1').style.fontSize = $('n2').style.fontSize = m + 'px';
+    }
+  }
+
+  /* ================= motion ================= */
+  function charsIn(el) {
+    // gold letters rise one by one out of a mask, right to left as Hebrew is read
+    el.classList.add('splitting');
+    return SplitText.create(el, { type: 'chars', charsClass: 'ch', mask: 'chars', smartWrap: true });
+  }
+  function ringsIn(tl, R, at, dur) {
+    tl.fromTo(R.a, { drawSVG: '0%' }, { drawSVG: '100%', duration: dur, ease: 'power2.inOut' }, at)
+      .fromTo(R.b, { drawSVG: '0%' }, { drawSVG: '100%', duration: dur, ease: 'power2.inOut' }, at + dur * .15)
+      .fromTo([R.gap, R.over], { autoAlpha: 0 }, { autoAlpha: 1, duration: .15 }, at + dur * .95)
+      .fromTo(R.gem, { scale: .4, autoAlpha: 0, transformOrigin: '50% 50%' }, { scale: 1, autoAlpha: 1, duration: .5, ease: 'back.out(2)', transformOrigin: '50% 50%' }, at + dur * .9);
+  }
+
+  function buildMotion() {
+    gsap.registerPlugin(ScrollTrigger, DrawSVGPlugin, SplitText, ScrambleTextPlugin);
+    ScrollTrigger.config({ ignoreMobileResize: true });
+
+    /* ---- 1. title card (plays once on load) ---- */
+    var s1 = charsIn($('n1')), s2 = P2 ? charsIn($('n2')) : null;
+    var intro = gsap.timeline({ defaults: { ease: 'power3.out' }, onComplete: function () {
+      s1.revert(); $('n1').classList.remove('splitting');
+      if (s2) { s2.revert(); $('n2').classList.remove('splitting'); }
+    } });
+    intro.fromTo('#heroBg .glow', { autoAlpha: 0 }, { autoAlpha: 1, duration: 2, ease: 'power1.out' }, 0)
+      .fromTo(DECO, { drawSVG: '0%' }, { drawSVG: '100%', duration: 1.4, ease: 'power2.out', stagger: { amount: .9, from: 'center' } }, .1);
+    if (HAS_PHOTO) intro.fromTo('#heroBg img', { autoAlpha: 0, scale: 1.12 }, { autoAlpha: 1, scale: 1, duration: 2.8, ease: 'power2.out' }, 0);
+    intro.fromTo('#rule', { scaleX: 0 }, { scaleX: 1, duration: 1.1, ease: 'power3.inOut' }, .2)
+      .fromTo('#credit', { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: .8 }, .4)
+      .from(s1.chars, { yPercent: 115, duration: 1.15, ease: 'expo.out', stagger: { each: .055, ease: 'power1.out' } }, .6);
+    if (s2) {
+      ringsIn(intro, R_HERO, .9, 1.4);
+      intro.from(s2.chars, { yPercent: 115, duration: 1.15, ease: 'expo.out', stagger: { each: .055, ease: 'power1.out' } }, 1.05);
+    }
+    if (DATE) {
+      var dateTxt = $('date').textContent;
+      intro.fromTo('#date', { autoAlpha: 0 }, { autoAlpha: 1, duration: .3 }, 1.7)
+        .to('#date', { duration: 1.1, scrambleText: { text: dateTxt, chars: '0123456789', revealDelay: .3, speed: .6 }, ease: 'none' }, 1.7)
+        .fromTo('#hdate', { autoAlpha: 0, y: 6 }, { autoAlpha: 1, y: 0, duration: .8 }, 2.2);
+    }
+    intro.fromTo('#venueLine', { autoAlpha: 0, y: 6 }, { autoAlpha: 1, y: 0, duration: .8 }, 2.4)
+      .fromTo('#cue span', { autoAlpha: 0, y: -6 }, { autoAlpha: 1, y: 0, duration: .8 }, 2.7)
+      .addLabel('sheen', 2.7);
+    // one light sweep across the foil once the letters have landed
+    intro.add(function () {
+      gsap.fromTo('#n1, #n2', { backgroundImage: 'linear-gradient(100deg,transparent 40%,rgba(255,248,225,.95) 50%,transparent 60%),' + getComputedStyle(root).getPropertyValue('--foil'), backgroundSize: '260% 100%, 100% 100%', backgroundPosition: '130% 0, 0 0', backgroundRepeat: 'no-repeat' },
+        { backgroundPosition: '-30% 0, 0 0', duration: 1.6, ease: 'power2.inOut', stagger: .2, clearProps: 'backgroundImage,backgroundSize,backgroundPosition,backgroundRepeat' });
+    }, 'sheen');
+
+    /* ---- 2. title card on scroll: pinned, the bars close like a cut to black ---- */
+    gsap.set('#barT', { y: 0, yPercent: -88 }); gsap.set('#barB', { y: 0, yPercent: 88 });
+    var out = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: '#hero', start: 'top top', end: '+=130%', pin: true, scrub: 1 } });
+    out.to('#cue', { autoAlpha: 0, duration: .15 }, 0)
+      .to('#heroMeta', { autoAlpha: 0, y: -24, duration: .35 }, 0)
+      .to('.credit', { autoAlpha: 0, y: -14, duration: .3 }, 0)
+      .to('#heroBg', { scale: 1.16, duration: 1 }, 0)
+      .to('#deco', { rotation: 24, duration: 1 }, 0)
+      .to('#nl1', { y: function () { return -innerHeight * .07; }, scale: 1.05, duration: .9 }, 0)
+      .to('#nl2', { y: function () { return innerHeight * .07; }, scale: 1.05, duration: .9 }, 0)
+      .to('#ringsWrap', { rotation: 30, scale: 1.35, duration: .9 }, 0)
+      .to('#nl1, #nl2, #ringsWrap', { autoAlpha: 0, duration: .35 }, .5)
+      .to('#barT', { yPercent: 0, duration: .45, ease: 'power2.inOut' }, .55)
+      .to('#barB', { yPercent: 0, duration: .45, ease: 'power2.inOut' }, .55);
+
+    /* ---- 3. countdown: the leader is drawn, the days roll in ---- */
+    if (!$('countdown').hidden) {
+      var lc = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: '.leader', start: 'top 85%', end: 'center 55%', scrub: 1 } });
+      lc.fromTo('#leaderSvg .ln', { drawSVG: '50% 50%' }, { drawSVG: '0% 100%', duration: 1, stagger: .12 }, 0)
+        .fromTo('#sweep path, #sweep line', { autoAlpha: 0 }, { autoAlpha: 1, duration: .3 }, .8)
+        .fromTo('.leader', { scale: .88 }, { scale: 1, duration: 1.2 }, 0);
+      var days = $('cdDays');
+      if (days && days.textContent && /^\d+$/.test(days.textContent)) {
+        ScrollTrigger.create({ trigger: '.leader', start: 'top 65%', once: true, onEnter: function () {
+          days.dataset.lock = '1';
+          gsap.to(days, { duration: 1.2, scrambleText: { text: days.textContent, chars: '0123456789', speed: .5 }, ease: 'none', onComplete: function () { delete days.dataset.lock; } });
+        } });
+      }
+      ScrollTrigger.create({ trigger: '#countdown', start: 'top bottom', end: 'bottom top', onToggle: function (self) {
+        cdOnScreen = self.isActive;
+        if (cdOnScreen) { var sw = $('sweep'); sw.style.transition = 'none'; sw.style.transform = 'rotate(' + sweepTurns + 'deg)'; sw.getBoundingClientRect(); sw.style.transition = ''; }
+      } });
+      gsap.from('#hms > div, #countdown .cd-when, #countdown .btn-row', { autoAlpha: 0, y: 16, duration: .9, ease: 'power3.out', stagger: { amount: .35, ease: 'power2.out' }, scrollTrigger: { trigger: '#hms', start: 'top 88%' } });
+    }
+
+    /* ---- 4. invitation: the words light up as you read ---- */
+    SplitText.create('#invBody', { type: 'words', wordsClass: 'w', autoSplit: true, onSplit: function (self) {
+      return gsap.fromTo(self.words, { opacity: .14 }, { opacity: 1, ease: 'none', stagger: .1, scrollTrigger: { trigger: '#invBody', start: 'top 78%', end: 'bottom 48%', scrub: true } });
+    } });
+    gsap.from('#invOpen', { autoAlpha: 0, y: 14, duration: 1, ease: 'power3.out', scrollTrigger: { trigger: '#words', start: 'top 72%' } });
+    gsap.from('#invClose', { autoAlpha: 0, y: 14, duration: 1, ease: 'power3.out', scrollTrigger: { trigger: '#invClose', start: 'top 88%' } });
+
+    /* ---- 5. story: a flashback, lines arrive like subtitles ---- */
+    if (!$('storySec').hidden) {
+      if ($('storyFrame')) {
+        gsap.fromTo('#storyFrame', { clipPath: 'inset(12% 12% 12% 12%)' }, { clipPath: 'inset(0% 0% 0% 0%)', ease: 'none', scrollTrigger: { trigger: '#storyFrame', start: 'top 90%', end: 'center 55%', scrub: 1 } });
+        gsap.fromTo('#storyFrame img', { yPercent: -8 }, { yPercent: 8, ease: 'none', scrollTrigger: { trigger: '#storyFrame', start: 'top bottom', end: 'bottom top', scrub: true } });
+      } else {
+        gsap.from('#quote', { autoAlpha: 0, y: 30, duration: 1.2, ease: 'power3.out', scrollTrigger: { trigger: '#storySec', start: 'top 75%' } });
+      }
+      gsap.from('#storySec .title', { autoAlpha: 0, y: 14, duration: 1, ease: 'power3.out', scrollTrigger: { trigger: '#storySec .title', start: 'top 88%' } });
+      gsap.utils.toArray('#story p').forEach(function (p) {
+        SplitText.create(p, { type: 'lines', mask: 'lines', autoSplit: true, onSplit: function (self) {
+          return gsap.from(self.lines, { yPercent: 105, duration: 1, ease: 'power3.out', stagger: { amount: Math.min(.5, self.lines.length * .09), ease: 'power1.out' }, scrollTrigger: { trigger: p, start: 'top 88%' } });
+        } });
+      });
+    }
+
+    /* ---- 6. the evening as a film strip: pinned, scrubbed sideways ---- */
+    if (!$('reel').hidden) {
+      var strip = $('strip'), frames = gsap.utils.toArray('#strip .frame-in');
+      var dist = function () { return Math.max(0, strip.scrollWidth - strip.parentNode.clientWidth); };
+      if (frames.length > 1 && dist() > 40) {
+        var rl = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: '#reel', start: 'top top', end: function () { return '+=' + Math.round(dist() * 1.25 + innerHeight * .3); }, pin: true, scrub: 1, invalidateOnRefresh: true } });
+        var n = frames.length;
+        rl.to(strip, { x: dist, duration: n - 1 }, 0)
+          .fromTo('#reelBar', { scaleX: 1 / n }, { scaleX: 1, duration: n - 1 }, 0);
+        frames.forEach(function (f, i) {
+          if (i > 0) rl.fromTo(f, { autoAlpha: .28, scale: .9 }, { autoAlpha: 1, scale: 1, duration: .5, ease: 'power1.out' }, i - .5);
+          if (i < n - 1) rl.to(f, { autoAlpha: .28, scale: .9, duration: .5, ease: 'power1.inOut' }, i + .05);
+        });
+        rl.to({}, { duration: .3 });
+      } else {
+        $('reel').classList.add('static');
+        gsap.from(frames, { autoAlpha: 0, y: 24, duration: 1, ease: 'power3.out', stagger: .1, scrollTrigger: { trigger: '#reel', start: 'top 70%' } });
+      }
+    }
+
+    /* ---- 7. venue: the deco sun rises behind the name ---- */
+    if (!$('venueSec').hidden) {
+      var fv = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: '#fan', start: 'top 88%', end: 'bottom 45%', scrub: 1 } });
+      fv.fromTo(FAN.base, { drawSVG: '50% 50%' }, { drawSVG: '0% 100%', duration: .8 }, 0)
+        .fromTo(FAN.arcs, { drawSVG: '50% 50%' }, { drawSVG: '0% 100%', duration: 1, stagger: .2 }, .2)
+        .fromTo(FAN.rays, { drawSVG: '0%' }, { drawSVG: '100%', duration: .8, stagger: { amount: .8, from: 'center' } }, .5);
+      gsap.from('#venueName', { autoAlpha: 0, y: 26, duration: 1.2, ease: 'expo.out', scrollTrigger: { trigger: '#venueName', start: 'top 88%' } });
+      gsap.from('#venueSec .venue-addr, #venueSec .btn-row', { autoAlpha: 0, y: 12, duration: .9, ease: 'power3.out', stagger: .12, delay: .2, scrollTrigger: { trigger: '#venueName', start: 'top 88%' } });
+    }
+
+    /* ---- 8. credits roll; rsvp and gift enter once ---- */
+    if (!$('detailsSec').hidden) {
+      gsap.from('#detailsSec .title', { autoAlpha: 0, y: 14, duration: 1, ease: 'power3.out', scrollTrigger: { trigger: '#detailsSec', start: 'top 78%' } });
+      gsap.set('#details > div', { autoAlpha: 0 });
+      ScrollTrigger.batch('#details > div', { start: 'top 90%', once: true, onEnter: function (els) {
+        gsap.fromTo(els, { autoAlpha: 0, y: 28 }, { autoAlpha: 1, y: 0, duration: 1, ease: 'power3.out', stagger: .12 });
+      } });
+    }
+    if (!$('rsvpSec').hidden) gsap.from('#rsvpCard', { autoAlpha: 0, y: 30, duration: 1, ease: 'power3.out', scrollTrigger: { trigger: '#rsvpSec', start: 'top 78%' } });
+    if (!$('giftSec').hidden) gsap.from('#giftSec > *', { autoAlpha: 0, y: 12, duration: .9, ease: 'power3.out', stagger: .1, scrollTrigger: { trigger: '#giftSec', start: 'top 78%' } });
+
+    /* ---- 9. end card: the bands close the film ---- */
+    var ec = gsap.timeline({ defaults: { ease: 'power3.out' }, scrollTrigger: { trigger: '#endSec', start: 'top 70%' } });
+    ringsIn(ec, R_END, 0, 1.4);
+    ec.from('#closeLine', { autoAlpha: 0, y: 12, duration: .9 }, .5)
+      .from('#closeNames', { autoAlpha: 0, y: 24, duration: 1.3, ease: 'expo.out' }, .7)
+      .from('#closeDate', { autoAlpha: 0, y: 8, duration: .9 }, 1.1);
+  }
+
+  function start() {
+    fitNames();
+    var ok = window.gsap && window.ScrollTrigger && window.DrawSVGPlugin && window.SplitText && window.ScrambleTextPlugin && root.classList.contains('motion');
+    if (ok) {
+      gsap.matchMedia().add('(prefers-reduced-motion: no-preference)', function () {
+        root.classList.add('motion', 'ready'); // ready first: tweens must read the real, visible start state
+        try { buildMotion(); } catch (e) { if (window.console) console.error(e); }
+        return function () { root.classList.remove('motion'); };
+      });
+    } else root.classList.remove('motion');
+    root.classList.add('ready');
+  }
+  var fontsReady = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+  Promise.race([fontsReady, new Promise(function (r) { setTimeout(r, 1800); })]).then(start, start);
+  var rt;
+  window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(fitNames, 150); });
+})();
+</script>
+</body>
+</html>
