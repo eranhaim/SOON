@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import type { AppSettingsDTO } from '@soon/shared';
+import { formatAgorot, premiumTemplateName, type AdminPremiumSalesDTO, type AppSettingsDTO } from '@soon/shared';
 
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
@@ -13,6 +13,7 @@ import { TextField } from '@/components/TextField';
 import { Card, Divider, SectionTitle, type IconName } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { confirm, notify } from '@/lib/confirm';
+import { formatDate } from '@/lib/dates';
 import { useApiMutation, useApiQuery } from '@/lib/query';
 import { useAuthProviders } from '@/lib/social';
 import { colors, radius, space } from '@/theme/tokens';
@@ -20,7 +21,8 @@ import { colors, radius, space } from '@/theme/tokens';
 const KEY = ['admin-settings'];
 
 /**
- * Platform settings: the service fee on gifts (SOON's revenue on the wedding site); the admin's Google link;
+ * Platform settings: the service fee on gifts (SOON's revenue on the wedding site); the animated
+ * invitation price and its sales; the admin's Google link;
  * testing tools that reset all couples / all vendors and restore the demo data.
  */
 export default function AdminSettings() {
@@ -62,6 +64,7 @@ export default function AdminSettings() {
           style={{ alignSelf: 'flex-start' }}
         />
       </Card>
+      <PremiumSiteSettings />
       {providers.includes('google') ? (
         <Card style={{ gap: space.sm }}>
           <SectionTitle>החשבון שלי</SectionTitle>
@@ -73,6 +76,73 @@ export default function AdminSettings() {
   );
 }
 
+// ---------- animated invitation: price and sales ----------
+const SALES_KEY = ['admin-premium-sales'];
+
+function PremiumSiteSettings() {
+  const q = useApiQuery<AppSettingsDTO>(KEY, '/api/admin/settings');
+  const sales = useApiQuery<AdminPremiumSalesDTO>(SALES_KEY, '/api/admin/premium-sites');
+  const m = useApiMutation<AppSettingsDTO>({ setData: KEY });
+  const [price, setPrice] = useState<string | null>(null);
+  const value = price ?? (q.data ? String(q.data.premiumSitePriceAgorot / 100) : '');
+  const agorot = Math.round(Number(value) * 100);
+  const valid = Number.isFinite(agorot) && agorot >= 1_00 && agorot <= 10_000_00;
+  const s = sales.data;
+
+  return (
+    <Card style={{ gap: space.md }}>
+      <SectionTitle>הזמנה באנימציה</SectionTitle>
+      <Text variant="bodySmall" color={colors.inkSoft}>
+        תשלום חד־פעמי של הזוג. אחרי הרכישה הזוג יכול להחליף בין כל העיצובים.
+      </Text>
+      <View style={{ maxWidth: 200 }}>
+        <TextField label="מחיר בשקלים" ltr keyboardType="decimal-pad" value={value} onChangeText={setPrice} />
+      </View>
+      {!valid && value !== '' ? (
+        <Text variant="caption" color={colors.danger}>
+          מחיר בין ₪1 ל־₪10,000
+        </Text>
+      ) : null}
+      <Button
+        label="שמירה"
+        loading={m.isPending}
+        disabled={!valid || price == null}
+        onPress={() =>
+          m.mutate(
+            { path: '/api/admin/settings', method: 'PUT', json: { premiumSitePriceAgorot: agorot } },
+            { onSuccess: () => (setPrice(null), notify('נשמר')), onError: (e) => notify('השמירה נכשלה', errorMessage(e)) },
+          )
+        }
+        style={{ alignSelf: 'flex-start' }}
+      />
+      <Divider />
+      <Text variant="h3">{s ? `מכירות: ${s.count} · סה״כ ${formatAgorot(s.totalAgorot)}` : 'מכירות'}</Text>
+      {sales.isError ? (
+        <Text variant="bodySmall" color={colors.danger}>
+          {errorMessage(sales.error, 'לא הצלחנו לטעון את המכירות')}
+        </Text>
+      ) : s && !s.sales.length ? (
+        <Text variant="bodySmall" color={colors.inkMuted}>
+          עוד אין מכירות.
+        </Text>
+      ) : null}
+      {s?.sales.slice(0, 50).map((x) => (
+        <View key={x.id} style={styles.saleRow}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text variant="body">{x.names}</Text>
+            <Text variant="caption" color={colors.inkMuted}>
+              {[formatDate(x.paidAt), premiumTemplateName(x.templateId)].filter(Boolean).join(' · ')}
+            </Text>
+          </View>
+          <Text variant="label" color={colors.success}>
+            {formatAgorot(x.amountAgorot)}
+          </Text>
+        </View>
+      ))}
+    </Card>
+  );
+}
+
 // ---------- testing tools (data reset) ----------
 type ResetStatus = { demoTools: boolean; coupleUsers: number; weddings: number; vendorUsers: number; vendors: number };
 type ResetResult = { ok: true; deleted: Record<string, number> };
@@ -80,7 +150,7 @@ type ResetAction = 'couples' | 'vendors' | 'demo';
 
 const RESET_KEY = ['admin-reset'];
 /** Admin lists that change after a reset. */
-const AFTER_RESET = [RESET_KEY, ['admin-users'], ['admin-couples']];
+const AFTER_RESET = [RESET_KEY, ['admin-users'], ['admin-couples'], SALES_KEY];
 
 const COUNT_LABELS: Record<string, string> = {
   users: 'משתמשים',
@@ -93,6 +163,7 @@ const COUNT_LABELS: Record<string, string> = {
   boards: 'לוחות השראה',
   sites: 'אתרי חתונה',
   gifts: 'מתנות',
+  premium_sites: 'רכישות הזמנה באנימציה',
   media: 'תמונות',
   packages: 'חבילות',
   faqs: 'שאלות נפוצות',
@@ -133,7 +204,7 @@ function TestingTools() {
             title: 'למחוק את כל הזוגות?',
             message:
               `יימחקו ${s.coupleUsers} חשבונות זוג ו־${s.weddings} חתונות, עם כל מה ששייך להן: אורחים, משימות, תקציב, ` +
-              'ספקים שמורים, לוחות השראה, אתר החתונה, אישורי הגעה, ברכות ומתנות, שיחות עם ספקים ועם זוגות וביקורות. ' +
+              'ספקים שמורים, לוחות השראה, אתר החתונה, אישורי הגעה, ברכות ומתנות, רכישות ההזמנה באנימציה, שיחות עם ספקים ועם זוגות וביקורות. ' +
               `אצל הספקים יימחקו גם הלידים, שיחות ההתאמה ורשומות היומן של הזוגות האלה.\n\n${UNDO}`,
             label: 'מחיקת כל הזוגות',
           }
@@ -251,4 +322,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.dangerSoft,
   },
   tool: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md },
+  saleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });

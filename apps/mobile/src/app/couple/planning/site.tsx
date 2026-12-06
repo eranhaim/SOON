@@ -1,5 +1,5 @@
 import Feather from '@expo/vector-icons/Feather';
-import { router, type Href } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -7,6 +7,7 @@ import { formatAgorot, type SiteActivityDTO, type WeddingSiteDetails, type Weddi
 
 import { Button } from '@/components/Button';
 import { PressableScale, Reveal } from '@/components/motion';
+import { PremiumSite } from '@/components/PremiumSite';
 import { Loading, Screen } from '@/components/Screen';
 import { Segmented } from '@/components/Segmented';
 import { Text } from '@/components/Text';
@@ -35,6 +36,8 @@ const DETAIL_FIELDS: { key: keyof Omit<WeddingSiteDetails, 'schedule'>; label: s
 /** The couple's interactive invitation (wedding site): edit, publish, share, and see RSVPs, blessings, gifts. */
 export default function SiteEditor() {
   const w = useOwnWedding();
+  // Back from the animated-site payment page (?premium=<purchaseId>).
+  const { premium } = useLocalSearchParams<{ premium?: string }>();
   const site = useApiQuery<WeddingSiteDTO>(SITE_KEY, '/api/weddings/me/site');
   const act = useApiQuery<SiteActivityDTO>(ACTIVITY_KEY, '/api/weddings/me/site/activity', { refetchInterval: 30_000 });
   const save = useApiMutation<WeddingSiteDTO>({ setData: SITE_KEY });
@@ -106,6 +109,8 @@ export default function SiteEditor() {
           />
         ) : null}
       </View>
+
+      <PremiumSite names={`${w.partner1Name} ו${w.partner2Name}`} returnedPurchaseId={premium} />
 
       <Segmented
         options={[
