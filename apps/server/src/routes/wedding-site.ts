@@ -69,7 +69,7 @@ function toSiteDTO(s: SiteRow): WeddingSiteDTO {
 }
 
 /** The couple's site row, created on first use (unpublished, with a random address). */
-async function ensureSite(weddingId: string): Promise<SiteRow> {
+export async function ensureSite(weddingId: string): Promise<SiteRow> {
   const [existing] = await db.select().from(weddingSite).where(eq(weddingSite.weddingId, weddingId));
   if (existing) return existing;
   for (let i = 0; i < 5; i++) {
@@ -85,20 +85,52 @@ async function ensureSite(weddingId: string): Promise<SiteRow> {
   throw new Error('Could not allocate a site address');
 }
 
-/** A published site by address; the couple can also open their own unpublished site (preview). */
-async function siteBySlug(slug: string, viewerUserId: string | null) {
+/** Whether the user is one of the wedding's members (the couple). */
+export async function isWeddingMember(weddingId: string, userId: string | null | undefined): Promise<boolean> {
+  if (!userId) return false;
+  const own = await db.execute<{ ok: number }>(sql`select 1 as ok from wedding_member where wedding_id = ${weddingId} and user_id = ${userId}`);
+  return own.rows.length > 0;
+}
+
+export type SiteWithWedding = { s: SiteRow; w: typeof wedding.$inferSelect };
+
+/** A site by address, whether published or not (callers apply the visibility rules). */
+export async function siteRowBySlug(slug: string): Promise<SiteWithWedding | null> {
   const [row] = await db
     .select({ s: weddingSite, w: wedding })
     .from(weddingSite)
     .innerJoin(wedding, eq(wedding.id, weddingSite.weddingId))
     .where(eq(weddingSite.slug, slug.toLowerCase()));
+  return row ?? null;
+}
+
+/** A published site by address; the couple can also open their own unpublished site (preview). */
+export async function siteBySlug(slug: string, viewerUserId: string | null): Promise<SiteWithWedding | null> {
+  const row = await siteRowBySlug(slug);
   if (!row) return null;
   if (row.s.published) return row;
-  if (!viewerUserId) return null;
-  const own = await db.execute<{ ok: number }>(
-    sql`select 1 as ok from wedding_member where wedding_id = ${row.w.id} and user_id = ${viewerUserId}`,
-  );
-  return own.rows.length ? row : null;
+  return (await isWeddingMember(row.w.id, viewerUserId)) ? row : null;
+}
+
+/** What guests see (GET /api/sites/:slug, and the data of the animated site /s/<slug>). */
+export async function toPublicSiteDTO({ s, w }: SiteWithWedding): Promise<PublicSiteDTO> {
+  const [tpl] = s.templateId ? await db.select().from(invitationTemplate).where(eq(invitationTemplate.id, s.templateId)) : [];
+  return {
+    slug: s.slug,
+    partner1Name: w.partner1Name,
+    partner2Name: w.partner2Name,
+    weddingDate: w.weddingDate,
+    venueName: w.venueName,
+    coverUrl: s.coverUrl ?? w.coverImageUrl,
+    story: s.story,
+    details: { ...EMPTY_SITE_DETAILS, ...s.details },
+    rsvpEnabled: s.rsvpEnabled,
+    giftsEnabled: s.giftsEnabled && payments.available,
+    template: tpl ? toTemplateDTO(tpl) : null,
+    invitation: w.invitation ? { opening: w.invitation.opening, body: w.invitation.body, closing: w.invitation.closing } : null,
+    giftFeeBps: await giftFeeBps(),
+    published: s.published,
+  };
 }
 
 async function activity(weddingId: string): Promise<SiteActivityDTO> {
@@ -194,25 +226,7 @@ export async function weddingSiteRoutes(app: FastifyInstance) {
     const viewer = await getUser(request);
     const row = await siteBySlug(request.params.slug, viewer?.id ?? null);
     if (!row) return notFound(reply);
-    const { s, w } = row;
-    const [tpl] = s.templateId ? await db.select().from(invitationTemplate).where(eq(invitationTemplate.id, s.templateId)) : [];
-    const dto: PublicSiteDTO = {
-      slug: s.slug,
-      partner1Name: w.partner1Name,
-      partner2Name: w.partner2Name,
-      weddingDate: w.weddingDate,
-      venueName: w.venueName,
-      coverUrl: s.coverUrl ?? w.coverImageUrl,
-      story: s.story,
-      details: { ...EMPTY_SITE_DETAILS, ...s.details },
-      rsvpEnabled: s.rsvpEnabled,
-      giftsEnabled: s.giftsEnabled && payments.available,
-      template: tpl ? toTemplateDTO(tpl) : null,
-      invitation: w.invitation ? { opening: w.invitation.opening, body: w.invitation.body, closing: w.invitation.closing } : null,
-      giftFeeBps: await giftFeeBps(),
-      published: s.published,
-    };
-    return dto;
+    return toPublicSiteDTO(row);
   });
 
   /** RSVP: matches a guest by phone (or name) in the couple's list, else adds them. */

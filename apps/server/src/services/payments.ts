@@ -2,7 +2,7 @@
  * Card payments through Upay (Israeli clearing, app.upay.co.il API6), with a built-in test mode.
  *
  * Flows:
- *  - checkout: a hosted Upay payment page (REDIRECTDEPOSITCREDITCARDTRANSFER) for gifts;
+ *  - checkout: a hosted Upay payment page (REDIRECTDEPOSITCREDITCARDTRANSFER) for gifts and the animated site;
  *  - card setup: save a card token without charging (REDIRECTSETMYCREDITCARDDETAILS) for vendor plans;
  *  - token charge: charge a saved card (DEPOSITCREDITCARDTRANSFER) for monthly plans.
  * Upay reports the result to our IPN URL. We sign each reference (HMAC) so nobody can fake one.
@@ -18,7 +18,8 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import { env } from '../env';
 
-export type PaymentKind = 'gift' | 'card' | 'charge';
+/** gift: a guest's money gift; card: a vendor saves a card; charge: a vendor plan month; site: a couple buys the animated site. */
+export type PaymentKind = 'gift' | 'card' | 'charge' | 'site';
 
 const PUBLIC_URL = env.BETTER_AUTH_URL.replace(/\/$/, '');
 const mode: 'api' | 'redirect' | 'test' | 'off' = env.UPAY_EMAIL
@@ -63,7 +64,7 @@ export function verifyRef(ref: string, sig: string | undefined): { kind: Payment
   const given = Buffer.from(sig);
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
   const [kind, id] = ref.split(':') as [PaymentKind, string];
-  if (!['gift', 'card', 'charge'].includes(kind) || !id) return null;
+  if (!['gift', 'card', 'charge', 'site'].includes(kind) || !id) return null;
   return { kind, id };
 }
 

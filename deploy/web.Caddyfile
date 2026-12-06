@@ -24,6 +24,10 @@
 	handle /health {
 		reverse_proxy server:4000
 	}
+	# Animated invitation sites (/s/<slug>, /s/demo/<template>): rendered by the API server.
+	handle /s/* {
+		reverse_proxy server:4000
+	}
 
 	handle {
 		# Pages always revalidate (a deploy shows at once); hashed bundles are cached for good.

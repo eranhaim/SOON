@@ -5,7 +5,7 @@
  * (dropped on commit), then removed parent-first so the FK cascades take the children:
  *  - wedding → invites, members, categories, conversations (→ messages), saved vendors,
  *    boards (→ items), songs, tasks, budget (→ payments), guests, events, reviews (→ reports),
- *    couple chats (→ messages), site, blessings, gifts.
+ *    couple chats (→ messages), site, blessings, gifts, animated-site purchases.
  *  - vendor → regions, media, packages, FAQ, leads (→ payments), calendar, conversations
  *    (→ messages), saved-vendor rows, expenses, documents, reviews (→ reports), daily stats,
  *    payment method, charges, Google calendar link.
@@ -84,6 +84,7 @@ export async function resetCouples(adminUserId: string, log: FastifyBaseLogger):
         (select count(*) from board where wedding_id in (select id from reset_weddings)) as boards,
         (select count(*) from wedding_site where wedding_id in (select id from reset_weddings)) as sites,
         (select count(*) from wedding_gift where wedding_id in (select id from reset_weddings)) as gifts,
+        (select count(*) from premium_site_purchase where wedding_id in (select id from reset_weddings)) as premium_sites,
         (select count(*) from conversation where wedding_id in (select id from reset_weddings)) as conversations,
         (select count(*) from message where conversation_id in
           (select id from conversation where wedding_id in (select id from reset_weddings))) as messages,
@@ -110,6 +111,8 @@ export async function resetCouples(adminUserId: string, log: FastifyBaseLogger):
       delete from admin_action
       where (target_type = 'user' and target_id in (select id from reset_users))
         or (target_type = 'review' and target_id in (select id::text from reset_reviews))`);
+    // Explicit (the wedding FK cascade would also take them): animated-site purchases.
+    await tx.execute(sql`delete from premium_site_purchase where wedding_id in (select id from reset_weddings)`);
     await tx.execute(sql`delete from wedding where id in (select id from reset_weddings)`);
     await tx.execute(sql`delete from "user" where id in (select id from reset_users)`);
     await logAction(tx, adminUserId, 'reset.couples', n);

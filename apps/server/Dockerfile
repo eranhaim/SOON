@@ -22,6 +22,8 @@ RUN npm ci --omit=dev -w @soon/server -w @soon/shared --include-workspace-root &
 COPY packages/shared packages/shared
 COPY --from=build /app/apps/server/dist apps/server/dist
 COPY apps/server/drizzle apps/server/drizzle
+# The animated invitation-site templates, read at runtime (GET /s/<slug>).
+COPY apps/server/invite-sites apps/server/invite-sites
 WORKDIR /app/apps/server
 EXPOSE 4000
 CMD ["sh", "-c", "node dist/migrate.js && exec node dist/index.js"]

@@ -54,6 +54,8 @@ const envSchema = z.object({
    * /admin login screen. Synced at startup (admin-account.ts). Empty = the account is left alone.
    */
   ADMIN_PASSWORD: optional,
+  /** Folder of the animated-site templates (<id>/index.html). Default: ./invite-sites (the server folder). */
+  INVITE_SITES_DIR: optional,
 
   // S3-compatible object storage (Vultr). Uploads are disabled if any are missing.
   S3_ENDPOINT: optional,

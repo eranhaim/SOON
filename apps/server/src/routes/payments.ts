@@ -7,7 +7,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
 import { db } from '../db';
-import { vendor, vendorCharge, vendorPaymentMethod, wedding, weddingGift, weddingSite } from '../db/schema';
+import { premiumSitePurchase, vendor, vendorCharge, vendorPaymentMethod, wedding, weddingGift, weddingSite } from '../db/schema';
 import { env } from '../env';
 import { parseBody } from '../session';
 import { parseUpayIpn, payments, upayRedirectForm, verifyRef, type PaymentKind, type PaymentResult } from '../services/payments';
@@ -42,11 +42,39 @@ async function payable(kind: PaymentKind, id: string) {
     if (!c || c.c.status !== 'pending') return null;
     return { amountAgorot: c.c.amountAgorot, description: `מנוי SOON · ${c.name}`, returnUrl: `${PUBLIC_URL}/vendor/subscription?paid=${id}` };
   }
+  if (kind === 'site') {
+    const [p] = await db
+      .select({ p: premiumSitePurchase, p1: wedding.partner1Name, p2: wedding.partner2Name })
+      .from(premiumSitePurchase)
+      .innerJoin(wedding, eq(wedding.id, premiumSitePurchase.weddingId))
+      .where(eq(premiumSitePurchase.id, id));
+    if (!p || p.p.status !== 'pending') return null;
+    return { amountAgorot: p.p.amountAgorot, description: premiumSiteDescription(p.p1, p.p2), returnUrl: premiumSiteReturnUrl(id) };
+  }
   return null;
 }
 
-/** Applies a verified payment result. Idempotent: a gift is settled once. */
+/** Text on the payment page for the animated site. */
+export const premiumSiteDescription = (p1: string, p2: string) => `הזמנה באנימציה · ${p1} ו${p2}`;
+/** Where the couple comes back after paying for the animated site. */
+export const premiumSiteReturnUrl = (purchaseId: string) => `${PUBLIC_URL}/couple/planning/site?premium=${purchaseId}`;
+
+/** Applies a verified payment result. Idempotent: a gift / purchase / charge is settled once. */
 export async function applyPaymentResult(kind: PaymentKind, id: string, r: PaymentResult, log: FastifyRequest['log']) {
+  if (kind === 'site') {
+    // The animated site: a paid purchase unlocks it; a failed or cancelled one leaves it locked.
+    const [p] = await db.select().from(premiumSitePurchase).where(eq(premiumSitePurchase.id, id));
+    if (!p || p.status !== 'pending') return;
+    if (r.ok && r.amountAgorot != null && Math.abs(r.amountAgorot - p.amountAgorot) > 1) {
+      log.warn({ id, expected: p.amountAgorot, got: r.amountAgorot }, 'premium site amount mismatch; not marking paid');
+      return;
+    }
+    await db
+      .update(premiumSitePurchase)
+      .set(r.ok ? { status: 'paid', paidAt: new Date(), providerRef: r.providerRef ?? p.providerRef } : { status: 'failed' })
+      .where(and(eq(premiumSitePurchase.id, id), eq(premiumSitePurchase.status, 'pending')));
+    return;
+  }
   if (kind === 'gift') {
     const [g] = await db.select().from(weddingGift).where(eq(weddingGift.id, id));
     if (!g || g.status !== 'pending') return;
@@ -161,7 +189,7 @@ export async function paymentRoutes(app: FastifyInstance) {
       {
         ok: b.ok,
         providerRef: `test-${Date.now()}`,
-        amountAgorot: target.kind === 'gift' ? b.amount : null,
+        amountAgorot: target.kind === 'gift' || target.kind === 'site' ? b.amount : null,
         card: target.kind === 'card' && b.ok ? { token: `test-${target.id.slice(0, 8)}`, last4: '4242', brand: 'Visa (בדיקה)', expiry: '12/30' } : null,
         error: b.ok ? null : 'נדחה (מצב בדיקה)',
       },

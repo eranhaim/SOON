@@ -1,6 +1,6 @@
 /**
  * Admin panel: users (list, create with a password, role, password reset, block), admins,
- * couples' progress, invitation templates and platform settings (gift fee).
+ * couples' progress, invitation templates, platform settings (gift fee, animated-site price) and animated-site sales.
  * Vendor approvals live in admin.ts.
  */
 import { asc, desc, eq, sql } from 'drizzle-orm';
@@ -13,6 +13,7 @@ import {
   appSettingsSchema,
   templateInputSchema,
   type AdminCoupleDTO,
+  type AdminPremiumSalesDTO,
   type AdminUserDTO,
   type AppSettingsDTO,
 } from '@soon/shared';
@@ -25,6 +26,7 @@ import { env } from '../env';
 import { badRequest, conflict, isUuid, notFound } from '../http';
 import { parseBody, requireAdmin } from '../session';
 import { resetCouples, resetStatus, resetVendors } from '../services/admin-reset';
+import { PREMIUM_PRICE_KEY, premiumSitePriceAgorot } from '../services/invite-sites';
 import { checkUpayLogin, payments } from '../services/payments';
 import { runSeedDemo } from './demo';
 import { giftFeeBps, toTemplateDTO } from './wedding-site';
@@ -238,7 +240,7 @@ export async function adminPanelRoutes(app: FastifyInstance) {
   // ===== settings =====
   app.get('/api/admin/settings', async (request, reply) => {
     if (!(await requireAdmin(request, reply))) return;
-    const dto: AppSettingsDTO = { giftFeeBps: await giftFeeBps() };
+    const dto: AppSettingsDTO = { giftFeeBps: await giftFeeBps(), premiumSitePriceAgorot: await premiumSitePriceAgorot() };
     return dto;
   });
 
@@ -246,11 +248,42 @@ export async function adminPanelRoutes(app: FastifyInstance) {
     if (!(await requireAdmin(request, reply))) return;
     const b = await parseBody(appSettingsSchema, request.body, reply);
     if (!b) return;
-    await db
-      .insert(appSetting)
-      .values({ key: 'giftFeeBps', value: b.giftFeeBps })
-      .onConflictDoUpdate({ target: appSetting.key, set: { value: b.giftFeeBps, updatedAt: new Date() } });
-    return { giftFeeBps: b.giftFeeBps };
+    const values: [string, number | undefined][] = [
+      ['giftFeeBps', b.giftFeeBps],
+      [PREMIUM_PRICE_KEY, b.premiumSitePriceAgorot],
+    ];
+    for (const [key, value] of values) {
+      if (value === undefined) continue;
+      await db
+        .insert(appSetting)
+        .values({ key, value })
+        .onConflictDoUpdate({ target: appSetting.key, set: { value, updatedAt: new Date() } });
+    }
+    const dto: AppSettingsDTO = { giftFeeBps: await giftFeeBps(), premiumSitePriceAgorot: await premiumSitePriceAgorot() };
+    return dto;
+  });
+
+  // ===== animated-site sales (income) =====
+  app.get('/api/admin/premium-sites', async (request, reply) => {
+    if (!(await requireAdmin(request, reply))) return;
+    const rows = await db.execute<{ id: string; wedding_id: string; names: string; amount_agorot: number; template_id: string | null; paid_at: string }>(sql`
+      select p.id, p.wedding_id, w.partner1_name || ' ו' || w.partner2_name as names, p.amount_agorot,
+        coalesce(s.premium_template, p.template_id) as template_id, p.paid_at
+      from premium_site_purchase p
+      join wedding w on w.id = p.wedding_id
+      left join wedding_site s on s.wedding_id = p.wedding_id
+      where p.status = 'paid'
+      order by p.paid_at desc`);
+    const sales = rows.rows.map((r) => ({
+      id: r.id,
+      weddingId: r.wedding_id,
+      names: r.names,
+      amountAgorot: Number(r.amount_agorot),
+      templateId: r.template_id,
+      paidAt: new Date(r.paid_at).toISOString(),
+    }));
+    const dto: AdminPremiumSalesDTO = { totalAgorot: sales.reduce((a, s) => a + s.amountAgorot, 0), count: sales.length, sales };
+    return dto;
   });
 
   // ===== testing tools: data reset =====

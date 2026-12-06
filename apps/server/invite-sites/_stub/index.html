@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>stub</title>
+<!-- Test stub for the server (/s/demo/_stub). Never offered to couples: folders starting with "_" are not templates. -->
+<style>body{font-family:system-ui,Arial,sans-serif;margin:24px;background:#fbf7f1;color:#2b1e1c}pre{white-space:pre-wrap;direction:ltr;text-align:left;background:#fff;padding:12px;border-radius:8px}</style>
+<script>window.__SOON__ = /*__SOON_DATA__*/null;</script>
+</head>
+<body>
+<h1 id="names"></h1>
+<p id="mode"></p>
+<pre id="data"></pre>
+<script>
+  var d = window.__SOON__ || { mode: 'demo', partner1Name: 'נועה', partner2Name: 'איתי' };
+  document.getElementById('names').textContent = d.partner1Name + ' ו' + d.partner2Name;
+  document.getElementById('mode').textContent = 'mode: ' + d.mode + (d.mode === 'preview' ? ' · תצוגה מקדימה' : '');
+  document.getElementById('data').textContent = JSON.stringify(d, null, 2);
+</script>
+</body>
+</html>

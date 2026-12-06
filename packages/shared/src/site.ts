@@ -202,8 +202,14 @@ export type AdminCoupleDTO = {
   createdAt: string;
 };
 
-export type AppSettingsDTO = { giftFeeBps: number };
-export const appSettingsSchema = z.object({ giftFeeBps: z.number().int().min(0).max(2000) });
+export type AppSettingsDTO = { giftFeeBps: number; premiumSitePriceAgorot: number };
+/** Either setting, or both. */
+export const appSettingsSchema = z
+  .object({
+    giftFeeBps: z.number().int().min(0).max(2000).optional(),
+    premiumSitePriceAgorot: z.number().int().min(1_00, 'המחיר המינימלי הוא ₪1').max(10_000_00, 'המחיר המקסימלי הוא ₪10,000').optional(),
+  })
+  .refine((v) => v.giftFeeBps !== undefined || v.premiumSitePriceAgorot !== undefined, 'Nothing to save');
 export const DEFAULT_GIFT_FEE_BPS = 500;
 
 // ---------- vendor billing ----------

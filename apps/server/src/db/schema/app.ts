@@ -816,6 +816,8 @@ export const weddingSite = pgTable('wedding_site', {
   details: jsonb('details').$type<WeddingSiteDetails>().notNull().default(sql`'{"schedule":[]}'::jsonb`),
   rsvpEnabled: boolean('rsvp_enabled').notNull().default(true),
   giftsEnabled: boolean('gifts_enabled').notNull().default(true),
+  /** The animated site's template (/s/<slug>), e.g. 'bloom'. Guests see it once a premium purchase is paid. */
+  premiumTemplate: text('premium_template'),
   ...timestamps,
 });
 
@@ -858,6 +860,30 @@ export const weddingGift = pgTable(
   (t) => [
     index('wedding_gift_wedding_idx').on(t.weddingId, t.createdAt),
     check('wedding_gift_amount_ck', sql`${t.amountAgorot} > 0 and ${t.feeAgorot} >= 0`),
+  ],
+);
+
+/** A couple's one-time payment for the animated invitation site (/s/<slug>). A paid row unlocks it. */
+export const premiumSitePurchase = pgTable(
+  'premium_site_purchase',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    weddingId: uuid('wedding_id')
+      .notNull()
+      .references(() => wedding.id, { onDelete: 'cascade' }),
+    /** The template chosen at checkout (the couple can switch later). */
+    templateId: text('template_id'),
+    amountAgorot: integer('amount_agorot').notNull(),
+    status: text('status', { enum: PAYMENT_STATUSES }).notNull().default('pending'),
+    provider: text('provider').notNull(),
+    providerRef: text('provider_ref'),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('premium_site_purchase_wedding_idx').on(t.weddingId, t.createdAt),
+    index('premium_site_purchase_paid_idx').on(t.status, t.paidAt),
+    check('premium_site_purchase_amount_ck', sql`${t.amountAgorot} > 0`),
   ],
 );
 

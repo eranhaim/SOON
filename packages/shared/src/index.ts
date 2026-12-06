@@ -12,3 +12,4 @@ export * from './regions';
 export * from './schemas';
 export * from './faq';
 export * from './site';
+export * from './premium-site';

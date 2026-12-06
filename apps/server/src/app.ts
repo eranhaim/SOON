@@ -18,6 +18,7 @@ import { googleCalendarRoutes } from './routes/google-calendar';
 import { billingRoutes, startRenewals } from './routes/billing';
 import { paymentRoutes } from './routes/payments';
 import { weddingSiteRoutes } from './routes/wedding-site';
+import { inviteSiteRoutes } from './routes/invite-sites';
 import { coupleToolRoutes } from './routes/couple-tools';
 import { conversationRoutes } from './routes/conversations';
 import { coupleHomeRoutes } from './routes/couple-home';
@@ -98,6 +99,7 @@ export async function buildApp() {
   await app.register(coupleSocialRoutes);
   await app.register(matchCallRoutes);
   await app.register(weddingSiteRoutes);
+  await app.register(inviteSiteRoutes);
   await app.register(paymentRoutes);
   await app.register(billingRoutes);
   await app.register(adminPanelRoutes);
