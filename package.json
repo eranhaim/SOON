@@ -14,7 +14,8 @@
     "db:generate": "npm run db:generate -w @soon/server",
     "db:migrate": "npm run db:migrate -w @soon/server",
     "db:seed": "npm run db:seed -w @soon/server",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "e2e": "npm --prefix e2e test"
   },
   "engines": {
     "node": ">=22"

@@ -1,0 +1,14 @@
+{
+  "name": "soon-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "report": "playwright show-report",
+    "build:web": "node scripts/serve-web.mjs --build-only"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0"
+  }
+}

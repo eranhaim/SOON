@@ -29,6 +29,7 @@ export function TextField({ label, error, ltr, style, onFocus, onBlur, secureTex
       </Text>
       <View style={styles.field}>
         <TextInput
+          accessibilityLabel={label}
           placeholderTextColor={colors.inkMuted}
           onFocus={(e) => {
             setFocused(true);

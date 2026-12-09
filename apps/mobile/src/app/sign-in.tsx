@@ -16,7 +16,7 @@ import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
 import { api } from '@/lib/api';
 import { authClient } from '@/lib/auth-client';
-import { homeForRole } from '@/lib/session';
+import { homeForRole, useSessionUser } from '@/lib/session';
 import { safeNext, socialErrorText } from '@/lib/social';
 import { colors, fonts, PHOTOS, radius, space } from '@/theme/tokens';
 
@@ -38,13 +38,18 @@ export default function SignIn() {
   const [error, setError] = useState<string>();
   /** A failed Google / Apple sign-in comes back here with ?error=<code>. */
   const [socialError, setSocialError] = useState(() => socialErrorText(params.error));
+  const { refetch } = useSessionUser();
 
   /** After any successful sign-in: persist the chosen role (first time only), then route by role. */
   async function finish() {
     if (role) {
       await api('/api/me/role', { method: 'POST', json: { role } }).catch(() => undefined);
     }
-    const { data } = await authClient.getSession({ query: { disableCookieCache: true } });
+    // Refresh the shared session store too, or the area layouts can still see "signed out" / no role and bounce to /choose-role.
+    const [{ data }] = await Promise.all([
+      authClient.getSession({ query: { disableCookieCache: true } }),
+      refetch({ query: { disableCookieCache: true } }),
+    ]);
     const current = (data?.user as { role?: UserRole | null } | undefined)?.role ?? role ?? null;
     if (next) return router.replace(next as Href);
     router.replace(homeForRole(current));
