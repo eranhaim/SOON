@@ -15,7 +15,7 @@ import {
 } from '@soon/shared';
 
 import { db } from '../db';
-import { category, conversation, lead, message, vendor, vendorPackage, wedding } from '../db/schema';
+import { category, contract, conversation, lead, message, vendor, vendorPackage, wedding } from '../db/schema';
 import { badRequest, isUuid, notFound } from '../http';
 import { findWeddingForUser, parseBody, requireOwnVendor, requireUser, requireWedding, type SessionUser } from '../session';
 import { coupleChatUnread } from './couple-social';
@@ -185,10 +185,10 @@ export async function openThread(
   });
 }
 
-export async function postMessage(conversationId: string, senderUserId: string, body: string, side: Side['side']) {
+export async function postMessage(conversationId: string, senderUserId: string, body: string, side: Side['side'], contractId?: string) {
   const now = new Date();
   await db.transaction(async (tx) => {
-    await tx.insert(message).values({ conversationId, senderUserId, body, createdAt: now });
+    await tx.insert(message).values({ conversationId, senderUserId, body, contractId: contractId ?? null, createdAt: now });
     await tx
       .update(conversation)
       .set({ lastMessageAt: now, ...(side === 'vendor' ? { vendorReadAt: now } : { weddingReadAt: now }) })
@@ -300,7 +300,13 @@ export async function conversationRoutes(app: FastifyInstance) {
         .set(s.side === 'vendor' ? { vendorReadAt: now } : { weddingReadAt: now })
         .where(eq(conversation.id, item.id))
         .returning(),
-      db.select().from(message).where(eq(message.conversationId, item.id)).orderBy(desc(message.createdAt)).limit(300),
+      db
+        .select({ m: message, k: { id: contract.id, token: contract.shareToken, title: contract.title, status: contract.status } })
+        .from(message)
+        .leftJoin(contract, eq(contract.id, message.contractId))
+        .where(eq(message.conversationId, item.id))
+        .orderBy(desc(message.createdAt))
+        .limit(300),
       db
         .select({
           eventDate: lead.eventDate,
@@ -318,12 +324,13 @@ export async function conversationRoutes(app: FastifyInstance) {
 
     const detail: ConversationDetail = {
       conversation: { ...item, unread: 0 },
-      messages: msgs.reverse().map((m) => ({
+      messages: msgs.reverse().map(({ m, k }) => ({
         id: m.id,
         body: m.body,
         attachmentUrl: m.attachmentUrl,
         createdAt: m.createdAt.toISOString(),
         mine: m.senderUserId === user.id,
+        contract: k?.id ? k : null,
       })),
       otherReadAt: (s.side === 'vendor' ? c?.weddingReadAt : c?.vendorReadAt)?.toISOString() ?? null,
       context: {

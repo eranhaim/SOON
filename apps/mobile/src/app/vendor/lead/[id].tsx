@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { LEAD_STATUS_LABELS, type LeadDetailDTO, type LeadStatus } from '@soon/shared';
 
 import { Button } from '@/components/Button';
+import { LeadContracts } from '@/components/contracts/LeadContracts';
 import { LeadPaymentsSection } from '@/components/crm/LeadPayments';
 import { LeadActions, LeadCalendar, LeadDetails, LeadMeta, LeadNextStep, LeadNotes, LeadStage } from '@/components/crm/LeadSections';
 import { FirstMessageSheet, LeadEditSheet, NoteSheet } from '@/components/crm/LeadSheets';
@@ -70,6 +71,7 @@ export default function LeadDetail() {
       <LeadDetails lead={l} onEdit={() => setEditing(true)} />
       <LeadCalendar lead={l} />
       <LeadPaymentsSection lead={l} />
+      <LeadContracts lead={l} />
       <LeadNotes lead={l} onAdd={() => setNote('add')} onEdit={() => setNote('edit')} />
 
       <View style={{ gap: space.sm }}>

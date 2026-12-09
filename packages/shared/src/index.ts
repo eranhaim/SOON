@@ -13,3 +13,4 @@ export * from './schemas';
 export * from './faq';
 export * from './site';
 export * from './premium-site';
+export * from './contracts';

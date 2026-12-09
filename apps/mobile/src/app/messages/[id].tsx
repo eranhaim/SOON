@@ -164,6 +164,35 @@ export default function Thread() {
                 <Text variant="body" color={m.mine ? colors.inverse : colors.ink}>
                   {m.body ?? 'קובץ מצורף'}
                 </Text>
+                {m.contract ? (
+                  <PressableScale
+                    accessibilityRole="button"
+                    testID="chat-contract-card"
+                    onPress={() =>
+                      router.push(
+                        (d.viewerSide === 'vendor' ? `/vendor/contracts/${m.contract!.id}` : m.contract!.token ? `/sign/${m.contract!.token}` : '/couple/planning/contracts') as Href,
+                      )
+                    }
+                    style={styles.contractCard}>
+                    <Feather name="file-text" size={18} color={colors.accent} />
+                    <View style={{ flex: 1 }}>
+                      <Text variant="bodySmall" style={{ fontFamily: fonts.bodyMedium }} numberOfLines={1}>
+                        {m.contract.title}
+                      </Text>
+                      <Text variant="caption" color={colors.inkSoft}>
+                        {m.contract.status === 'signed'
+                          ? 'נחתם ✓'
+                          : m.contract.status === 'sent'
+                            ? d.viewerSide === 'vendor'
+                              ? 'ממתין לחתימה'
+                              : 'לקריאה וחתימה ←'
+                            : m.contract.status === 'cancelled'
+                              ? 'בוטל'
+                              : 'בעדכון אצל הספק'}
+                      </Text>
+                    </View>
+                  </PressableScale>
+                ) : null}
                 <Text variant="caption" color={m.mine ? 'rgba(255,255,255,0.7)' : colors.inkMuted} style={{ fontSize: 10 }}>
                   {formatTime(m.createdAt)}
                   {m.mine && d.otherReadAt && d.otherReadAt >= m.createdAt ? ' · נקרא' : ''}
@@ -201,6 +230,16 @@ export default function Thread() {
 }
 
 const styles = StyleSheet.create({
+  contractCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    marginTop: 6,
+    padding: space.sm + 2,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surface,
+    minWidth: 220,
+  },
   root: { flex: 1, backgroundColor: colors.background },
   header: {
     flexDirection: 'row',

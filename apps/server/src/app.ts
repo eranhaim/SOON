@@ -20,6 +20,7 @@ import { paymentRoutes } from './routes/payments';
 import { weddingSiteRoutes } from './routes/wedding-site';
 import { inviteSiteRoutes } from './routes/invite-sites';
 import { coupleToolRoutes } from './routes/couple-tools';
+import { contractRoutes } from './routes/contracts';
 import { conversationRoutes } from './routes/conversations';
 import { coupleHomeRoutes } from './routes/couple-home';
 import { crmRoutes } from './routes/crm';
@@ -92,6 +93,7 @@ export async function buildApp() {
   await app.register(coupleHomeRoutes);
   await app.register(planningRoutes);
   await app.register(conversationRoutes);
+  await app.register(contractRoutes);
   await app.register(crmRoutes);
   await app.register(boardRoutes);
   await app.register(coupleToolRoutes);

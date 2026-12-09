@@ -91,6 +91,7 @@ export default function Business() {
         <ListRow icon="trending-up" label="הכנסות ותשלומים" hint="נגבה, צפוי להיכנס, מקדמות ויתרות" onPress={go('/vendor/finance?tab=income')} />
         <ListRow icon="file-minus" label="הוצאות העסק" hint="טבלת הוצאות עם קבלות וחשבוניות" onPress={go('/vendor/finance?tab=expenses')} />
         <ListRow icon="file-text" label="מסמכים ללקוחות" hint="קבלות, הצעות מחיר ודרישות תשלום" onPress={go('/vendor/finance?tab=documents')} />
+        <ListRow icon="edit-3" label="חוזים והסכמים" hint="תבניות, חוזה לכל לקוח, עריכה עם AI וחתימה דיגיטלית" onPress={go('/vendor/contracts')} />
       </Group>
 
       <Group title="חשבון">

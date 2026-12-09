@@ -31,7 +31,9 @@ import {
 
 import {
   type InvitationDTO,
+  type Signature,
   type VendorSettings,
+  CONTRACT_STATUSES,
   type WeddingSiteDetails,
   AVAILABILITY_STATUSES,
   CALENDAR_ENTRY_KINDS,
@@ -62,6 +64,7 @@ export const reviewStatusEnum = pgEnum('review_status', REVIEW_STATUSES);
 export const guestSideEnum = pgEnum('guest_side', GUEST_SIDES);
 export const rsvpStatusEnum = pgEnum('rsvp_status', RSVP_STATUSES);
 export const weddingEventKindEnum = pgEnum('wedding_event_kind', WEDDING_EVENT_KINDS);
+export const contractStatusEnum = pgEnum('contract_status', CONTRACT_STATUSES);
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -200,6 +203,8 @@ export const vendor = pgTable(
     businessAddress: text('business_address'),
     /** Secret token for the private ICS feed (Google / Apple calendar subscription). */
     calendarToken: text('calendar_token').unique(),
+    /** The vendor's saved signature, added to contracts they send. */
+    signature: jsonb('signature').$type<Signature>(),
     ...timestamps,
   },
   (t) => [
@@ -377,6 +382,8 @@ export const message = pgTable(
       .references(() => user.id, { onDelete: 'cascade' }),
     body: text('body'),
     attachmentUrl: text('attachment_url'),
+    /** A contract sent / signed in this thread (shown as a card). */
+    contractId: uuid('contract_id').references(() => contract.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     readAt: timestamp('read_at', { withTimezone: true }),
   },
@@ -506,6 +513,69 @@ export const clientDocument = pgTable(
   (t) => [
     unique('client_document_number_uq').on(t.vendorId, t.kind, t.number),
     index('client_document_vendor_idx').on(t.vendorId, t.issuedOn),
+  ],
+);
+
+// ---------- contracts (spec §12) ----------
+/** The vendor's reusable contract formats ({{field}} blanks, see @soon/shared contracts.ts). */
+export const contractTemplate = pgTable(
+  'contract_template',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    vendorId: uuid('vendor_id')
+      .notNull()
+      .references(() => vendor.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    body: text('body').notNull(),
+    ...timestamps,
+  },
+  (t) => [index('contract_template_vendor_idx').on(t.vendorId, t.updatedAt)],
+);
+
+/**
+ * One contract with one client. The client snapshot (name, phone...) stays when the lead is
+ * deleted. Editable only as a draft; once signed, `signed_body` + `signed_hash` are the record.
+ */
+export const contract = pgTable(
+  'contract',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    vendorId: uuid('vendor_id')
+      .notNull()
+      .references(() => vendor.id, { onDelete: 'cascade' }),
+    leadId: uuid('lead_id').references(() => lead.id, { onDelete: 'set null' }),
+    weddingId: uuid('wedding_id').references(() => wedding.id, { onDelete: 'set null' }),
+    templateId: uuid('template_id').references(() => contractTemplate.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    clientName: text('client_name').notNull(),
+    clientPhone: text('client_phone'),
+    clientEmail: text('client_email'),
+    eventDate: date('event_date'),
+    body: text('body').notNull(),
+    status: contractStatusEnum('status').notNull().default('draft'),
+    /** Secret token of the signing link; set while sent or signed. */
+    shareToken: text('share_token').unique(),
+    vendorSignature: jsonb('vendor_signature').$type<Signature>(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    viewedAt: timestamp('viewed_at', { withTimezone: true }),
+    signedAt: timestamp('signed_at', { withTimezone: true }),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    signerName: text('signer_name'),
+    signerIdNumber: text('signer_id_number'),
+    signerUserId: text('signer_user_id').references(() => user.id, { onDelete: 'set null' }),
+    signerIp: text('signer_ip'),
+    signerUserAgent: text('signer_user_agent'),
+    signerSignature: jsonb('signer_signature').$type<Signature>(),
+    /** The text as signed (signer fields filled in) and its SHA-256. */
+    signedBody: text('signed_body'),
+    signedHash: text('signed_hash'),
+    ...timestamps,
+  },
+  (t) => [
+    index('contract_vendor_idx').on(t.vendorId, t.createdAt),
+    index('contract_lead_idx').on(t.leadId),
+    index('contract_wedding_idx').on(t.weddingId),
+    check('contract_signed_ck', sql`${t.status} <> 'signed' OR (${t.signedAt} IS NOT NULL AND ${t.signedBody} IS NOT NULL)`),
   ],
 );
 

@@ -255,7 +255,15 @@ export type ConversationListItem = {
   leadStatus: import('./enums').LeadStatus | null;
 };
 
-export type MessageDTO = { id: string; body: string | null; attachmentUrl: string | null; createdAt: string; mine: boolean };
+export type MessageDTO = {
+  id: string;
+  body: string | null;
+  attachmentUrl: string | null;
+  createdAt: string;
+  mine: boolean;
+  /** A contract card (sent for signature / signed). token is null when the vendor took it back. */
+  contract: { id: string; token: string | null; title: string; status: 'draft' | 'sent' | 'signed' | 'cancelled' } | null;
+};
 
 export type ConversationDetail = {
   conversation: ConversationListItem;

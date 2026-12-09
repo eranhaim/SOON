@@ -80,6 +80,7 @@ export default function Planning() {
           hint={b ? `שולם ${formatAgorot(b.paidAgorot)}` : undefined}
           onPress={() => router.push({ pathname: '/couple/planning/budget', params: { tab: 'payments' } })}
         />
+        <ListRow icon="edit-3" label="חוזים מספקים" hint="חוזים לחתימה וחוזים חתומים" onPress={() => router.push('/couple/planning/contracts' as Href)} />
       </Group>
 
       <Group title="האורחים">

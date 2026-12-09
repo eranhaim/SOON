@@ -214,6 +214,15 @@ draft ──submit──▶ pending ──approve──▶ approved ──suspen
 ```
 Only `approved` vendors are visible to couples. Every admin decision writes a row to `admin_action` in the same transaction.
 
+**Contracts (spec §12, migration 0014)**
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `contract_template` | `vendor_id` → vendor (cascade), `name`, `body` | The vendor's empty formats. Fields are written as `{{label}}`. |
+| `contract` | `vendor_id` → vendor (cascade), `lead_id` → lead, `wedding_id` → wedding, `template_id` → contract_template (all set null), `status` (`draft`/`sent`/`signed`/`cancelled`), `share_token` (unique), `vendor_signature`, `signed_body` + hash, signer name / ID / IP / user agent, `signer_signature`, `signer_user_id` → user | One contract per client deal. Only a draft can be edited. `CHECK`: a signed row has `signed_at` and `signed_body`. |
+| `message.contract_id` | → contract (set null) | The chat card that sends the contract to the couple. |
+| `vendor.signature` | jsonb | The saved vendor signature, used again on each send. |
+
 ---
 
 ## 2. Planned entities: after the trial (not built yet)
