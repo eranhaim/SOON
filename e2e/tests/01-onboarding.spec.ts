@@ -49,6 +49,10 @@ test.describe('sign-up and onboarding (UI)', () => {
     await page.getByRole('radio', { name: /Premium/i }).click();
     await page.getByRole('button', { name: 'יצירת הפרופיל' }).click();
 
+    // Step 5 (cover, logo, photos) is optional.
+    await expect(page.getByText('שלב 5 מתוך 5')).toBeVisible();
+    await page.getByRole('button', { name: 'דלג, אעשה אחר כך' }).click();
+
     await expect(page).toHaveURL(/\/vendor(\/|\?|$)(?!onboarding)/);
     await expect(page.getByText(business).first()).toBeVisible();
   });

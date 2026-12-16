@@ -4,6 +4,8 @@
  */
 export const MIN_ABOUT_CHARS = 40;
 export const MIN_GALLERY_PHOTOS = 3;
+/** Most portfolio items one vendor keeps. The same on every plan: it protects storage, it is not a paid feature. */
+export const MAX_GALLERY_ITEMS = 120;
 
 type ReadinessInput = {
   coverUrl: string | null;

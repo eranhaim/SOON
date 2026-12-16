@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { APP_TIME_ZONE, isoDateOf } from './dates';
+import { formatDayShortHe } from './format';
 import { hhmmSchema, httpUrl, isoDateSchema, nullableAnyPhoneSchema } from './schemas';
 
 // ---------- wedding playlist ----------
@@ -120,6 +122,9 @@ export type ExpenseDTO = {
   category: ExpenseCategory;
   receiptUrl: string | null;
   note: string | null;
+  /** When the scan was emailed to the vendor / accountant (null = not sent). */
+  emailedAt: string | null;
+  createdAt: string;
 };
 
 export const expenseInputSchema = z.object({
@@ -167,7 +172,8 @@ export type DocumentKind = (typeof DOCUMENT_KINDS)[number]['key'];
 
 export const PAYMENT_METHODS = [
   { key: 'transfer', label: 'העברה בנקאית' },
-  { key: 'bit', label: 'ביט / פייבוקס' },
+  { key: 'bit', label: 'ביט' },
+  { key: 'paybox', label: 'פייבוקס' },
   { key: 'credit', label: 'כרטיס אשראי' },
   { key: 'cash', label: 'מזומן' },
   { key: 'check', label: "צ'ק" },
@@ -186,8 +192,19 @@ export type ClientDocumentDTO = {
   description: string;
   amountAgorot: number;
   paymentMethod: PaymentMethod | null;
+  clientAddress: string | null;
+  clientIdNumber: string | null;
+  /** The client payment this document reports (a receipt for a deposit). */
+  leadPaymentId: string | null;
+  /** Issued documents are never deleted; a cancelled one keeps its number and is marked מבוטל. */
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  /** When it was emailed to the vendor / accountant (null = not sent). */
+  emailedAt: string | null;
+  /** Unguessable public link to the PDF, for sharing with the client (WhatsApp, email). */
+  pdfUrl: string;
   /** The business, as printed on the document. */
-  issuer: { businessName: string; taxId: string | null; address: string | null; phone: string | null; email: string | null };
+  issuer: { businessName: string; taxId: string | null; address: string | null; phone: string | null; email: string | null; logoUrl: string | null };
   createdAt: string;
 };
 
@@ -200,8 +217,53 @@ export const documentInputSchema = z.object({
   description: z.string().trim().min(1).max(500),
   amount: z.number().int().positive().max(1_000_000_000),
   issuedOn: isoDateSchema,
-  paymentMethod: z.enum(['transfer', 'bit', 'credit', 'cash', 'check']).nullable().optional(),
+  paymentMethod: z.enum(['transfer', 'bit', 'paybox', 'credit', 'cash', 'check']).nullable().optional(),
+  clientAddress: z.string().trim().max(200).nullable().optional().or(z.literal('').transform(() => null)),
+  /** ת.ז. / ח.פ. of the client. */
+  clientIdNumber: z
+    .string()
+    .trim()
+    .regex(/^[\d\- ]{0,20}$/, 'מספר זהות לא תקין')
+    .nullable()
+    .optional(),
+  leadPaymentId: z.uuid().nullable().optional(),
 });
+
+/** Cancelling an issued document: the reason is kept and printed on it. */
+export const documentCancelSchema = z.object({ reason: z.string().trim().min(2, 'כתבו סיבה קצרה').max(300) });
+
+/** Send a document by email now (to the accountant, or a copy to the vendor). */
+export const documentEmailSchema = z.object({ to: z.enum(['accountant', 'vendor']) });
+
+/** A month (YYYY-MM) or a whole year (YYYY) of documents and expenses. */
+export const documentsPeriodSchema = z.string().regex(/^\d{4}(-(0[1-9]|1[0-2]))?$/, 'תקופה לא תקינה');
+/** Email the period's documents now: to the accountant (copy to the vendor), or to the vendor only. */
+export const documentsExportSchema = z.object({ period: documentsPeriodSchema, to: z.enum(['accountant', 'vendor']).default('accountant') });
+
+/** The new-document form, filled from a client (lead) and one of their payments. */
+export type DocumentPrefillDTO = {
+  kind: DocumentKind;
+  /** The number the document will get if it is issued now (the server assigns it on save). */
+  nextNumber: number;
+  leadId: string | null;
+  leadPaymentId: string | null;
+  clientName: string;
+  clientPhone: string | null;
+  clientEmail: string | null;
+  clientAddress: string | null;
+  clientIdNumber: string | null;
+  description: string;
+  amountAgorot: number | null;
+  paymentMethod: PaymentMethod | null;
+  issuedOn: string;
+  /** A document of this kind already issued for this payment (not cancelled). */
+  existing: { id: string; number: number } | null;
+  /** Where the copy goes on save: the accountant (cc the vendor), the vendor only, or nowhere. */
+  autoSend: 'accountant' | 'vendor' | null;
+};
+
+/** POST /api/vendors/me/documents answers the document and where its email copy goes. */
+export type DocumentIssuedDTO = ClientDocumentDTO & { autoSend: 'accountant' | 'vendor' | null };
 
 // ---------- subscription plans ----------
 export const PLANS = [
@@ -210,21 +272,21 @@ export const PLANS = [
     name: 'Basic',
     priceMonthly: 0,
     tagline: 'להתחיל להופיע מול זוגות',
-    features: ['עמוד עסק בחיפוש', 'עד 20 תמונות בתיק העבודות', 'קבלת פניות והודעות', 'יומן זמינות'],
+    features: ['עמוד עסק בחיפוש', 'תיק עבודות של עד 120 תמונות', 'קבלת פניות והודעות', 'יומן זמינות'],
   },
   {
     key: 'pro',
     name: 'Pro',
     priceMonthly: 149,
     tagline: 'לנהל את כל העסק במקום אחד',
-    features: ['כל מה שב־Basic', 'תיק עבודות ללא הגבלה, כולל סרטונים', 'CRM וניהול לקוחות מלא', 'סטטיסטיקות ומדדי המרה', 'הכנסות, הוצאות ומסמכים', 'סנכרון ליומן Google ו־Apple'],
+    features: ['כל מה שב־Basic', 'CRM וניהול לקוחות מלא', 'סטטיסטיקות ומדדי המרה', 'הכנסות, הוצאות ומסמכים', 'סנכרון ליומן Google ו־Apple'],
   },
   {
     key: 'premium',
     name: 'Premium',
     priceMonthly: 299,
     tagline: 'חשיפה מקסימלית ושירות אישי',
-    features: ['כל מה שב־Pro', 'תג "מומלץ" והופעה בראש החיפוש', 'הופעה בהמלצות לזוגות בדף הבית', 'מנהל/ת לקוח אישי/ת', 'דוחות חודשיים'],
+    features: ['כל מה שב־Pro', 'תג "מקודם" והופעה בראש החיפוש', 'הופעה בהמלצות לזוגות בדף הבית', 'מנהל/ת לקוח אישי/ת', 'דוחות חודשיים'],
   },
 ] as const;
 export type PlanKey = (typeof PLANS)[number]['key'];
@@ -265,6 +327,14 @@ export type VendorSettings = {
   autoLeadFromInquiry: boolean;
   language: 'he' | 'en';
   matchCalls: MatchCallSettings;
+  /** Remind the vendor to issue a receipt after a booked event (dashboard dialog). */
+  receiptNudges: boolean;
+  /** The accountant gets every issued document and expense scan by email (null = none). */
+  accountantEmail: string | null;
+  /** Where the vendor's own copies go (null = the account email). */
+  documentsEmail: string | null;
+  /** Email documents to the accountant automatically when they are issued. */
+  autoSendToAccountant: boolean;
 };
 
 export const DEFAULT_MATCH_CALLS: MatchCallSettings = { enabled: true, days: [0, 1, 2, 3, 4], from: '10:00', to: '18:00', slotMinutes: 20 };
@@ -274,11 +344,16 @@ export const DEFAULT_VENDOR_SETTINGS: VendorSettings = {
   autoLeadFromInquiry: true,
   language: 'he',
   matchCalls: DEFAULT_MATCH_CALLS,
+  receiptNudges: true,
+  accountantEmail: null,
+  documentsEmail: null,
+  autoSendToAccountant: true,
 };
 
 export const vendorSettingsSchema = z.object({
   notifications: z.record(z.string(), z.boolean()).optional(),
   autoLeadFromInquiry: z.boolean().optional(),
+  receiptNudges: z.boolean().optional(),
   language: z.enum(['he', 'en']).optional(),
   matchCalls: z
     .object({
@@ -292,6 +367,19 @@ export const vendorSettingsSchema = z.object({
     .optional(),
   taxId: z.string().trim().max(20).nullable().optional(),
   businessAddress: z.string().trim().max(200).nullable().optional(),
+  accountantEmail: z
+    .email('כתובת מייל לא תקינה')
+    .max(200)
+    .nullable()
+    .optional()
+    .or(z.literal('').transform(() => null)),
+  documentsEmail: z
+    .email('כתובת מייל לא תקינה')
+    .max(200)
+    .nullable()
+    .optional()
+    .or(z.literal('').transform(() => null)),
+  autoSendToAccountant: z.boolean().optional(),
 });
 
 export type VendorAccountDTO = {
@@ -302,9 +390,39 @@ export type VendorAccountDTO = {
   businessAddress: string | null;
   /** Private calendar feed (ICS) for Google / Apple subscription. */
   calendarFeedUrl: string;
+  /** The sign-in email (default address for document copies). */
+  accountEmail: string | null;
+  /** The server can send email (SMTP is configured). */
+  mailAvailable: boolean;
 };
 
 // ---------- reviews (read side) ----------
+/**
+ * How the couple knew the vendor when they wrote the review (SOON-005), shown on the review:
+ * worked = a booked / completed deal; contact = the vendor answered them or has them as a client;
+ * no_reply = they wrote to the vendor and got no answer for REVIEW_NO_REPLY_DAYS days.
+ */
+export const REVIEW_CONTEXTS = ['worked', 'contact', 'no_reply'] as const;
+export type ReviewContext = (typeof REVIEW_CONTEXTS)[number];
+export const REVIEW_CONTEXT_LABELS: Record<ReviewContext, string> = {
+  worked: 'עבדו יחד',
+  contact: 'היו בקשר',
+  no_reply: 'לא קיבלו מענה',
+};
+/** Days without an answer after which a couple may review a vendor who never replied. */
+export const REVIEW_NO_REPLY_DAYS = 3;
+
+const reviewTimeHe = new Intl.DateTimeFormat('he-IL', { timeZone: APP_TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+/** Why a couple can't review a vendor yet, in words they can act on (API 403 and the app). */
+export function reviewNotAllowedMessage(reason: 'no_contact' | 'wait' | null, eligibleAt: string | null): string {
+  if (reason === 'wait' && eligibleAt) {
+    const at = new Date(eligibleAt);
+    return `עוד לא קיבלתם תשובה מהעסק. אם לא יענו לכם, תוכלו לכתוב ביקורת החל מ${formatDayShortHe(isoDateOf(at))} בשעה ${reviewTimeHe.format(at)}.`;
+  }
+  return `אפשר לכתוב ביקורת על עסק שהייתם איתו בקשר: אחרי שהעסק ענה לכם, או ${REVIEW_NO_REPLY_DAYS} ימים אחרי ששלחתם הודעה ולא קיבלתם מענה.`;
+}
+
 export type ReviewDTO = {
   id: string;
   rating: number;
@@ -313,6 +431,7 @@ export type ReviewDTO = {
   author: string;
   weddingDate: string | null;
   verified: boolean;
+  context: ReviewContext;
   vendorReply: string | null;
   createdAt: string;
 };

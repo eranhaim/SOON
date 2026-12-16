@@ -10,7 +10,16 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 
-import { CONTRACT_FIELDS, fieldToken, SIGNER_FIELDS, type AiEditProposal } from '@soon/shared';
+import {
+  cleanTitle,
+  CONTRACT_FIELDS,
+  fieldToken,
+  renumberDocument,
+  sanitizeDocument,
+  SIGNER_FIELDS,
+  type AiEditProposal,
+  type AiWrittenTemplate,
+} from '@soon/shared';
 
 import { env } from '../env';
 
@@ -42,12 +51,13 @@ const FIELD_GUIDE = [
   ...CONTRACT_FIELDS.map((f) => `- ${fieldToken(f.label)}`),
   'שדות שהלקוח ממלא בעצמו בזמן החתימה:',
   ...SIGNER_FIELDS.map((f) => `- ${fieldToken(f.label)}`),
-  'אפשר גם שדה ריק חופשי, למשל {{שעת הגעה}}, כשחסר פרט שהספק ימלא לפני השליחה.',
+  'אפשר גם שדה חופשי, למשל {{שעת הגעה}}, כשחסר פרט שהספק ימלא לפני השליחה. שדה נכתב תמיד עם שני סוגריים מסולסלים משני הצדדים, ולעולם לא עם סוגר אחד, סוגריים מרובעים או «».',
 ].join('\n');
 
 const FORMAT_GUIDE =
-  'פורמט המסמך: טקסט רגיל. שורה שמתחילה ב-"# " היא כותרת ראשית, שורה שמתחילה ב-"## " היא כותרת סעיף, ושורה ריקה מפרידה בין פסקאות. ' +
-  'בלי Markdown אחר (בלי **, בלי טבלאות, בלי רשימות עם כוכביות). מספור סעיפים נכתב כטקסט (1.1, 1.2...).';
+  'פורמט המסמך: טקסט רגיל. שורה שמתחילה ב-"# " היא כותרת המסמך (אחת בלבד, בראש המסמך), שורה שמתחילה ב-"## " היא כותרת סעיף, ושורה ריקה מפרידה בין פסקאות. ' +
+  'כותרת סעיף ממוספרת כך: "## 3. ביטול ושינוי מועד". כל תת-סעיף הוא פסקה נפרדת שמתחילה במספר שלו, למשל "3.1 ...", "3.2 ...". ' +
+  'אסור להשתמש ב-Markdown אחר: בלי **, בלי ###, בלי טבלאות, בלי קווים מפרידים ובלי רשימות עם כוכביות או מקפים. לפירוט בתוך סעיף כותבים (א), (ב), (ג) בשורות נפרדות.';
 
 // ---------- edit ----------
 const editOutput = z.object({
@@ -150,30 +160,38 @@ export async function aiEdit(body: string, instruction: string): Promise<AiEditP
     if (retry.summary && !summary) summary = retry.summary;
   }
 
-  return { body: result.body, summary, changes: result.changes, questions, failed: result.failed.length };
+  // The vendor sees clean text: no markdown or stray braces, sections numbered in order.
+  const changes = result.changes.map((c) => ({ ...c, after: sanitizeDocument(c.after) }));
+  return { body: renumberDocument(sanitizeDocument(result.body)), summary, changes, questions, failed: result.failed.length };
 }
 
 // ---------- new template ----------
-const docOutput = z.object({ name: z.string(), body: z.string(), notes: z.string() });
+const docOutput = z.object({ name: z.string(), body: z.string(), notes: z.array(z.string()) });
+
+/** AI text → plain contract text (no markdown, fields as {{label}}, sections numbered). */
+function cleanWritten(d: z.infer<typeof docOutput>): AiWrittenTemplate {
+  return { name: cleanTitle(d.name).slice(0, 120) || 'תבנית חדשה', body: d.body.trim() ? renumberDocument(sanitizeDocument(d.body)) : '', notes: d.notes.filter(Boolean).slice(0, 8) };
+}
 
 const WRITE_SYSTEM = [
   'את/ה מנסח/ת תבניות חוזים בעברית לספקי חתונות בישראל. התבנית תשמש את הספק שוב ושוב, לכן פרטי הלקוח, האירוע והתשלום נכתבים כשדות.',
-  'כותבים בעברית ברורה ומקצועית, בסעיפים ממוספרים: הצדדים, השירות, תמורה ותשלומים (מקדמה ויתרה), ביטול ושינוי מועד, התחייבויות הצדדים, כללי, ושורת "ולראיה באו הצדדים על החתום". לא מוסיפים שורות חתימה: האפליקציה מוסיפה אותן.',
-  'לא ממציאים פרטים: מה שלא ידוע נכתב כשדה. name: שם קצר לתבנית. notes: משפט קצר לספק עם מה שכדאי לבדוק.',
+  'כותבים בעברית ברורה ומקצועית, בסעיפים ממוספרים: הצדדים, השירות, מועד ומקום האירוע ושעות השירות, תמורה ותשלומים (מקדמה ויתרה), ביטול ושינוי מועד (כולל זכות הביטול לפי חוק הגנת הצרכן, ככל שחל), היעדרות נותן השירות והחלפה, כוח עליון, הגבלת אחריות, שעות נוספות ותוספות, שימוש בצילומים כשזה רלוונטי, כללי, ושורת "ולראיה באו הצדדים על החתום". לא מוסיפים שורות חתימה: האפליקציה מוסיפה אותן.',
+  'לא מוסיפים מספר מוזמנים, אלא אם הספק ביקש. לא ממציאים פרטים: מה שלא ידוע נכתב כשדה. name: שם קצר לתבנית. notes: עד 3 משפטים קצרים לספק, עם מה שכדאי לבדוק.',
   FORMAT_GUIDE,
   FIELD_GUIDE,
 ].join('\n');
 
-export async function aiDraft(description: string, vendorCategory: string) {
-  return structured(docOutput, {
+export async function aiDraft(description: string, vendorCategory: string): Promise<AiWrittenTemplate> {
+  const d = await structured(docOutput, {
     system: WRITE_SYSTEM,
     content: `תחום העסק: ${vendorCategory}\nמה הספק רוצה בתבנית:\n<request>\n${description}\n</request>`,
     maxTokens: 24000,
     effort: 'medium',
   });
+  return cleanWritten(d);
 }
 
-export async function aiImport(file: { mediaType: string; data: string }, vendorCategory: string) {
+export async function aiImport(file: { mediaType: string; data: string }, vendorCategory: string): Promise<AiWrittenTemplate> {
   const source: Anthropic.ContentBlockParam =
     file.mediaType === 'application/pdf'
       ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: file.data } }
@@ -181,7 +199,7 @@ export async function aiImport(file: { mediaType: string; data: string }, vendor
           type: 'image',
           source: { type: 'base64', media_type: file.mediaType as 'image/jpeg' | 'image/png' | 'image/webp', data: file.data },
         };
-  return structured(docOutput, {
+  const d = await structured(docOutput, {
     system:
       WRITE_SYSTEM +
       '\nהפעם הספק העלה חוזה קיים שלו. מעתיקים את הנוסח שלו כמו שהוא (לא משפרים ולא משנים תנאים), ורק מחליפים פרטים של לקוח מסוים, תאריכים, מקומות וסכומים של אירוע מסוים בשדות המתאימים. פרטי העסק עצמו (שם, ח.פ., כתובת) מחליפים בשדות העסק. אם הקובץ אינו חוזה, מחזירים body ריק ומסבירים ב-notes.',
@@ -189,4 +207,5 @@ export async function aiImport(file: { mediaType: string; data: string }, vendor
     maxTokens: 32000,
     effort: 'medium',
   });
+  return cleanWritten(d);
 }

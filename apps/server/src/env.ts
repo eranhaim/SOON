@@ -68,6 +68,16 @@ const envSchema = z.object({
   /** Key prefix separating environments: dev / prod. */
   STORAGE_PREFIX: z.string().default('dev'),
 
+  // Outgoing mail (vendor documents to the vendor and their accountant). Without SMTP_HOST mail is skipped.
+  SMTP_HOST: optional,
+  SMTP_PORT: z.coerce.number().int().optional().catch(undefined),
+  SMTP_USER: optional,
+  SMTP_PASS: optional,
+  /** Sender, e.g. "SOON <docs@lovesoon.online>". Default: SMTP_USER. */
+  MAIL_FROM: optional,
+  /** Chromium/Chrome executable for PDF rendering. Default: a local Chrome/Edge/Playwright browser. */
+  CHROMIUM_PATH: optional,
+
   GOOGLE_CLIENT_ID: optional,
   GOOGLE_CLIENT_SECRET: optional,
   APPLE_CLIENT_ID: optional,

@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import {
   agorotToShekelsInput,
   MIN_ABOUT_CHARS,
+  OTHER_CATEGORY,
   shekelsToAgorot,
   vendorProfileUpdateSchema,
   type RegionSlug,
@@ -15,18 +16,19 @@ import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
 import { SectionTitle } from '@/components/ui';
-import { AboutField, CategoryPicker, PriceFields, RegionPicker } from '@/components/VendorFields';
+import { AboutField, CategoryPicker, customCategoryError, PriceFields, RegionPicker } from '@/components/VendorFields';
 import { ApiError, errorMessage } from '@/lib/api';
 import { useOwnVendor } from '@/lib/vendor-context';
 import { colors, space } from '@/theme/tokens';
 
-/** Edit storefront details (spec §9: My Profile / Edit Storefront). */
+/** "עריכת פרופיל": the one form for the page's details (spec §9: My Profile / Edit Storefront). */
 export default function VendorProfile() {
   const { vendor, mutate } = useOwnVendor();
   const [form, setForm] = useState({
     businessName: vendor.businessName,
     contactFirstName: vendor.contactFirstName ?? '',
     category: vendor.categorySlug,
+    customCategory: vendor.customCategory ?? '',
     phone: vendor.phone ?? '',
     email: vendor.email ?? '',
     websiteUrl: vendor.websiteUrl ?? '',
@@ -44,10 +46,13 @@ export default function VendorProfile() {
 
   async function save() {
     setError(undefined);
+    const customError = customCategoryError(form.category, form.customCategory);
+    if (customError) return setError({ message: customError, field: 'customCategory' });
     const payload = {
       businessName: form.businessName,
       contactFirstName: form.contactFirstName.trim() || null,
       category: form.category,
+      customCategory: form.category === OTHER_CATEGORY ? form.customCategory.trim() : null,
       phone: form.phone.trim() || null,
       email: form.email.trim() || null,
       websiteUrl: form.websiteUrl.trim(),
@@ -78,13 +83,19 @@ export default function VendorProfile() {
   const aboutLen = form.about.trim().length;
 
   return (
-    <Screen title="פרטי העסק" back backTo="/vendor/business">
+    <Screen title="עריכת פרופיל" back backTo="/vendor/business">
       <TextField label="שם פרטי" value={form.contactFirstName} onChangeText={set('contactFirstName')} error={fieldError('contactFirstName')} />
       <TextField label="שם העסק" value={form.businessName} onChangeText={set('businessName')} error={fieldError('businessName')} />
 
       <View style={{ gap: space.sm }}>
         <SectionTitle>תחום</SectionTitle>
-        <CategoryPicker value={form.category} onChange={set('category')} />
+        <CategoryPicker
+          value={form.category}
+          onChange={set('category')}
+          custom={form.customCategory}
+          onCustomChange={set('customCategory')}
+          customError={fieldError('customCategory')}
+        />
       </View>
 
       <View style={{ gap: space.sm }}>
@@ -115,7 +126,7 @@ export default function VendorProfile() {
       <AboutField
         value={form.about}
         onChange={set('about')}
-        facts={{ businessName: form.businessName, category: form.category, regions }}
+        facts={{ businessName: form.businessName, category: form.category, customCategory: form.customCategory, regions }}
         error={fieldError('about')}
         footer={
           <Text variant="caption" color={aboutLen >= MIN_ABOUT_CHARS ? colors.inkMuted : colors.inkSoft}>

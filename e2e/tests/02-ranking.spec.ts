@@ -3,43 +3,53 @@ import { expect, test } from '@playwright/test';
 import { makeCouple, makeVendor, ok, open, pageAs, sql, uid } from './helpers';
 
 /**
- * Paid plans rank higher (spec §17): active Premium, then active Pro, then Basic.
- * A plan that lapsed ranks like Basic. A Basic vendor that pays moves up.
+ * Search order (spec §17, SOON-022): complete pages (3+ photos and an "about") come first.
+ * Among them only an active Premium plan is lifted, and it is labeled "מקודם" (promoted).
+ * Pro adds business tools, not a search boost. A lapsed Premium ranks like the rest.
  */
 test.describe('search ranking by plan', () => {
-  test('premium > pro > basic, lapsed plans drop, paying moves a vendor up', async ({ browser }) => {
+  test('complete pages first, active Premium promoted and labeled, lapsed plans drop', async ({ browser }) => {
     const tag = `ט${uid()}`;
-    // Created oldest-first, so without plans the newest (basic) would come first.
     const premium = await makeVendor({ businessName: `${tag} פרימיום`, plan: 'premium' });
     const pro = await makeVendor({ businessName: `${tag} פרו`, plan: 'pro' });
     const basic = await makeVendor({ businessName: `${tag} בייסיק`, plan: 'basic' });
-    const basic2 = await makeVendor({ businessName: `${tag} חינמי`, plan: 'basic' });
+    // The newest vendor, but without photos: its page is not complete.
+    const bare = await makeVendor({ businessName: `${tag} חינמי`, plan: 'basic' });
+    for (const v of [premium, pro, basic]) {
+      sql(
+        `insert into vendor_media (vendor_id, url, sort_order) select '${v.vendor.id}', 'https://example.com/p' || n || '.jpg', n from generate_series(1, 3) n`,
+      );
+    }
     const couple = await makeCouple();
 
-    const search = async () =>
-      (await ok(await couple.api.get(`/api/search/vendors?category=photography&q=${encodeURIComponent(tag)}`))).items.map(
-        (v: { businessName: string }) => v.businessName,
-      );
+    type Card = { businessName: string; promoted?: boolean };
+    const search = async (): Promise<Card[]> =>
+      (await ok(await couple.api.get(`/api/search/vendors?category=photography&q=${encodeURIComponent(tag)}`))).items;
+    const names = (cards: Card[]) => cards.map((c) => c.businessName);
 
-    expect(await search()).toEqual([`${tag} פרימיום`, `${tag} פרו`, `${tag} חינמי`, `${tag} בייסיק`]);
+    // Premium first; then the other complete pages (newest first); the incomplete page last.
+    const first = await search();
+    expect(names(first)).toEqual([`${tag} פרימיום`, `${tag} בייסיק`, `${tag} פרו`, `${tag} חינמי`]);
+    expect(first.filter((c) => c.promoted).map((c) => c.businessName)).toEqual([`${tag} פרימיום`]);
 
     // The couple sees the same order on the search screen.
     const page = await pageAs(browser, couple);
     await open(page, `/couple/explore?category=photography&q=${encodeURIComponent(tag)}`);
-    const names = page.getByText(new RegExp(`^${tag} `));
-    await expect(names.first()).toBeVisible();
-    const shown = await names.allInnerTexts();
-    const order = [...new Set(shown.map((s) => s.trim()))];
+    const shownNames = page.getByText(new RegExp(`^${tag} `));
+    await expect(shownNames.first()).toBeVisible();
+    const order = [...new Set((await shownNames.allInnerTexts()).map((s) => s.trim()))];
     expect(order.indexOf(`${tag} פרימיום`)).toBeLessThan(order.indexOf(`${tag} פרו`));
-    expect(order.indexOf(`${tag} פרו`)).toBeLessThan(order.indexOf(`${tag} בייסיק`));
+    expect(order.indexOf(`${tag} פרו`)).toBeLessThan(order.indexOf(`${tag} חינמי`));
+    await expect(page.getByText('מקודם').first()).toBeVisible();
 
-    // A premium plan whose period ended ranks like Basic (behind the active Pro).
+    // A Premium plan whose period ended loses the lift and the label.
     sql(`update vendor set plan_active_until = now() - interval '1 day' where id = '${premium.vendor.id}'`);
     const afterLapse = await search();
-    expect(afterLapse[0]).toBe(`${tag} פרו`);
+    expect(names(afterLapse)).toEqual([`${tag} בייסיק`, `${tag} פרו`, `${tag} פרימיום`, `${tag} חינמי`]);
+    expect(afterLapse.some((c) => c.promoted)).toBe(false);
     sql(`update vendor set plan_active_until = now() + interval '30 days' where id = '${premium.vendor.id}'`);
 
-    // The older Basic vendor pays for Pro on the (test-mode) payment page and moves above the other Basic one.
+    // A Basic vendor pays for Pro on the (test-mode) payment page; the plan changes, the order does not.
     const pay = await ok(await basic.api.post('/api/vendors/me/billing/pay', { data: { plan: 'pro' } }));
     const url = new URL(pay.url, 'http://x');
     const ref = url.searchParams.get('ref');
@@ -50,8 +60,7 @@ test.describe('search ranking by plan', () => {
 
     const billing = await ok(await basic.api.get('/api/vendors/me/billing'));
     expect(JSON.stringify(billing)).toContain('pro');
-    // Premium first; then the two active Pro vendors (the newer one first); the free one last.
-    expect(await search()).toEqual([`${tag} פרימיום`, `${tag} בייסיק`, `${tag} פרו`, `${tag} חינמי`]);
-    expect(basic2.vendor.id).toBeTruthy();
+    expect(names(await search())).toEqual([`${tag} פרימיום`, `${tag} בייסיק`, `${tag} פרו`, `${tag} חינמי`]);
+    expect(bare.vendor.id).toBeTruthy();
   });
 });

@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import {
   addDays,
+  APP_TIME_ZONE,
   AVAILABILITY_STATUS_LABELS,
   CALENDAR_ENTRY_KIND_LABELS,
   formatAgorot,
@@ -27,9 +28,11 @@ import { Button } from '../Button';
 import { DateField } from '../DateField';
 import { Text } from '../Text';
 import { TextField } from '../TextField';
+import { TimeSelect } from '../TimeSelect';
 import { ActionTile, callClient, openChat, whatsappClient } from './ContactActions';
 import { attentionColor } from './LeadRow';
 import { Fact, LeadSection } from './LeadSection';
+import { newReceiptHref } from './receipts';
 import { useLeadUpdate } from './useLeadUpdate';
 
 const SIDE_EXITS: LeadStatus[] = ['pending', 'lost', 'cancelled'];
@@ -88,6 +91,22 @@ const REMINDER_PRESETS: { label: string; days: number }[] = [
   { label: 'בעוד שבוע', days: 7 },
 ];
 
+/** "In about two hours" (round hour, Israel time); late in the evening: tomorrow morning. */
+function laterToday(): { date: string; time: string } {
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: APP_TIME_ZONE, hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+  const at = Math.max(hour + 2, 9);
+  return at > 21 ? { date: addDays(todayIso(), 1), time: '09:00' } : { date: todayIso(), time: `${String(at).padStart(2, '0')}:00` };
+}
+
+/** One tap fills the text and a sensible time; both stay editable. */
+const READY_REMINDERS: { label: string; text: string; when: () => { date: string; time: string } }[] = [
+  { label: 'להתקשר מחר', text: 'להתקשר', when: () => ({ date: addDays(todayIso(), 1), time: '10:00' }) },
+  { label: 'לשלוח הצעת מחיר', text: 'לשלוח הצעת מחיר', when: laterToday },
+  { label: 'לשלוח חוזה', text: 'לשלוח חוזה', when: laterToday },
+  { label: 'לבדוק מקדמה', text: 'לבדוק שהמקדמה הועברה', when: () => ({ date: addDays(todayIso(), 2), time: '10:00' }) },
+  { label: 'לקבוע פגישה', text: 'לקבוע פגישה', when: () => ({ date: addDays(todayIso(), 1), time: '11:00' }) },
+];
+
 /** Why to act now (from real data) and the vendor's own reminder for this client. */
 export function LeadNextStep({ lead: l }: { lead: LeadDetailDTO }) {
   const update = useLeadUpdate(l.id);
@@ -95,11 +114,13 @@ export function LeadNextStep({ lead: l }: { lead: LeadDetailDTO }) {
   const [editing, setEditing] = useState(false);
   const [what, setWhat] = useState('');
   const [date, setDate] = useState<string | null>(null);
+  const [time, setTime] = useState('09:00');
   const [error, setError] = useState<string>();
 
   const startEdit = () => {
     setWhat(l.nextAction ?? '');
     setDate(l.nextActionAt ? isoDateOf(l.nextActionAt) : addDays(todayIso(), 1));
+    setTime(l.nextActionAt ? formatTime(l.nextActionAt) : '09:00');
     setError(undefined);
     setEditing(true);
   };
@@ -123,12 +144,42 @@ export function LeadNextStep({ lead: l }: { lead: LeadDetailDTO }) {
           {attention.kind === 'reply' && l.conversationId ? (
             <Button label="לתשובה" size="sm" variant="soft" onPress={() => openChat(l.conversationId!)} />
           ) : null}
+          {attention.kind === 'receipt' ? (
+            <Button label="הוצאת קבלה" size="sm" variant="soft" onPress={() => router.push(newReceiptHref({ leadId: l.id }))} />
+          ) : null}
         </View>
       ) : null}
 
       {editing ? (
         <View style={{ gap: space.md }}>
-          <TextField label="מה לעשות" value={what} onChangeText={setWhat} placeholder="לשלוח הצעת מחיר, לקבוע פגישה…" maxLength={200} />
+          <View style={{ gap: space.xs }}>
+            <Text variant="caption" color={colors.inkSoft}>
+              תזכורות מוכנות
+            </Text>
+            <View style={styles.presets}>
+              {READY_REMINDERS.map((r) => {
+                const on = what.trim() === r.text;
+                return (
+                  <Pressable
+                    key={r.label}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    onPress={() => {
+                      const w = r.when();
+                      setWhat(r.text);
+                      setDate(w.date);
+                      setTime(w.time);
+                    }}
+                    style={[styles.preset, styles.ready, on && styles.presetOn]}>
+                    <Text variant="caption" color={on ? colors.inverse : colors.ink} style={{ fontFamily: fonts.bodyMedium }}>
+                      {r.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          <TextField label="מה לעשות" value={what} onChangeText={setWhat} placeholder="או לכתוב בעצמכם…" maxLength={200} />
           <View style={styles.presets}>
             {REMINDER_PRESETS.map((p) => {
               const d = addDays(todayIso(), p.days);
@@ -147,7 +198,14 @@ export function LeadNextStep({ lead: l }: { lead: LeadDetailDTO }) {
               );
             })}
           </View>
-          <DateField label="תאריך" value={date} onChange={setDate} minDate={todayIso()} />
+          <View style={styles.row}>
+            <View style={{ flex: 3 }}>
+              <DateField label="תאריך" value={date} onChange={setDate} minDate={todayIso()} />
+            </View>
+            <View style={{ flex: 2 }}>
+              <TimeSelect label="שעה" value={time} onChange={setTime} />
+            </View>
+          </View>
           {error ? (
             <Text variant="caption" color={colors.danger}>
               {error}
@@ -160,7 +218,7 @@ export function LeadNextStep({ lead: l }: { lead: LeadDetailDTO }) {
               style={{ flex: 1 }}
               loading={update.isPending}
               disabled={!what.trim()}
-              onPress={() => save({ nextAction: what.trim(), nextActionAt: date ? toInstant(date, '09:00') : null })}
+              onPress={() => save({ nextAction: what.trim(), nextActionAt: date ? toInstant(date, time) : null })}
             />
             <Button label="ביטול" size="sm" variant="outline" style={{ flex: 1 }} onPress={() => setEditing(false)} />
           </View>
@@ -174,7 +232,7 @@ export function LeadNextStep({ lead: l }: { lead: LeadDetailDTO }) {
             </Text>
             {reminderDay ? (
               <Text variant="caption" color={daysUntil(reminderDay) < 0 ? colors.danger : colors.inkSoft}>
-                {`${formatDay(reminderDay)}, ${relativeDays(daysUntil(reminderDay))}`}
+                {`${formatDay(reminderDay)}, ${relativeDays(daysUntil(reminderDay))}, ${formatTime(l.nextActionAt)}`}
               </Text>
             ) : null}
           </View>
@@ -269,12 +327,14 @@ export function LeadDetails({ lead: l, onEdit }: { lead: LeadDetailDTO; onEdit: 
       />
       {c?.region ? <Fact label="אזור" value={regionLabel(c.region)} /> : null}
       <Fact label="מקום" value={l.location ?? c?.venueName ?? 'לא ידוע'} />
-      <Fact label="מוזמנים" value={l.guestCount ? String(l.guestCount) : 'לא ידוע'} />
+      {l.guestCount ? <Fact label="מוזמנים" value={String(l.guestCount)} /> : null}
       {c?.budgetTotalAgorot ? <Fact label="תקציב החתונה" value={formatAgorot(c.budgetTotalAgorot)} note="התקציב הכולל שהזוג הזין ב־SOON" /> : null}
       {l.packageName ? <Fact label="חבילה" value={l.packageName} /> : null}
       <Fact label="הצעת מחיר" value={l.quotedPriceAgorot ? formatAgorot(l.quotedPriceAgorot) : 'לא נשלחה'} />
       {l.clientPhone ? <Fact label="טלפון" value={l.clientPhone} /> : null}
       {l.clientEmail ? <Fact label="אימייל" value={l.clientEmail} /> : null}
+      {l.clientAddress ? <Fact label="כתובת" value={l.clientAddress} /> : null}
+      {l.clientIdNumber ? <Fact label='ת"ז / ח"פ' value={l.clientIdNumber} /> : null}
     </LeadSection>
   );
 }
@@ -353,6 +413,7 @@ const styles = StyleSheet.create({
   presets: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   preset: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.pill, borderWidth: hairline, borderColor: colors.line, backgroundColor: colors.surface },
   presetOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  ready: { backgroundColor: colors.offWhite },
   row: { flexDirection: 'row', gap: space.sm },
   reminder: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
   steps: { flexDirection: 'row' },

@@ -1,14 +1,16 @@
 import Feather from '@expo/vector-icons/Feather';
+import { Image } from 'expo-image';
 import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import {
   isValidPhone,
+  MIN_GALLERY_PHOTOS,
+  OTHER_CATEGORY,
   PLANS,
   PRODUCER_CATEGORY,
   shekelsToAgorot,
-  TRIAL_DAYS,
   vendorOnboardingSchema,
   type PlanKey,
   type RegionSlug,
@@ -20,15 +22,18 @@ import { PressableScale } from '@/components/motion';
 import { Loading, Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
-import { AboutField, CategoryPicker, PriceFields, RegionPicker } from '@/components/VendorFields';
+import { AboutField, CategoryPicker, customCategoryError, PriceFields, RegionPicker } from '@/components/VendorFields';
+import { COVER_ASPECT } from '@/components/VendorPage';
 import { api, errorMessage } from '@/lib/api';
 import { useSessionUser } from '@/lib/session';
 import { useVendor } from '@/lib/vendor-context';
-import { colors, fonts, hairline, radius, shadow, space } from '@/theme/tokens';
+import { galleryCount, useMediaTools } from '@/lib/vendor-media';
+import { atStart, colors, fonts, hairline, radius, shadow, space } from '@/theme/tokens';
 
-const STEPS = 4;
+/** Four short steps create the profile; the fifth (cover, logo, photos) is optional. */
+const STEPS = 5;
 
-/** Four short steps (spec §3 spirit: short questions, finish the rest later). */
+/** Short steps (spec §3 spirit: short questions, finish the rest later). */
 export default function VendorOnboarding() {
   const { vendor, loading, setVendor } = useVendor();
   const { user } = useSessionUser();
@@ -36,20 +41,49 @@ export default function VendorOnboarding() {
   const [firstName, setFirstName] = useState(() => (user?.name ?? '').trim().split(/\s+/)[0] ?? '');
   const [businessName, setBusinessName] = useState('');
   const [category, setCategory] = useState<string>();
+  const [customCategory, setCustomCategory] = useState('');
   const [regions, setRegions] = useState<RegionSlug[]>([]);
   const [phone, setPhone] = useState('');
   const [price, setPrice] = useState({ from: '', to: '', hidden: false });
   const [about, setAbout] = useState('');
-  const [plan, setPlan] = useState<PlanKey>('pro');
+  // Basic by default: a paid plan is a conscious choice (SOON-013).
+  const [plan, setPlan] = useState<PlanKey>('basic');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // After "יצירת הפרופיל" the vendor exists, but the optional design step still shows.
+  const [designing, setDesigning] = useState(false);
 
   if (loading) return <Loading />;
+
+  const progress = (
+    <View style={{ gap: space.sm, marginTop: space.xl }}>
+      <Text variant="caption" color={colors.inkMuted} style={{ letterSpacing: 3 }}>
+        {`שלב ${step} מתוך ${STEPS}`}
+      </Text>
+      <View style={styles.progress}>
+        {Array.from({ length: STEPS }, (_, i) => (
+          <View key={i} style={[styles.progressSeg, i < step && styles.progressOn]} />
+        ))}
+      </View>
+    </View>
+  );
+
+  if (vendor && designing) {
+    return (
+      <Screen maxWidth={560}>
+        {progress}
+        <DesignStep onDone={() => router.replace('/vendor')} />
+      </Screen>
+    );
+  }
   if (vendor) return <Redirect href="/vendor" />;
 
   const canNext =
     step === 1
-      ? firstName.trim().length >= 2 && businessName.trim().length >= 2 && Boolean(category)
+      ? firstName.trim().length >= 2 &&
+        businessName.trim().length >= 2 &&
+        Boolean(category) &&
+        !customCategoryError(category, customCategory)
       : step === 2
         ? regions.length > 0 && isValidPhone(phone.trim())
         : true;
@@ -60,6 +94,7 @@ export default function VendorOnboarding() {
       firstName,
       businessName,
       category,
+      customCategory: category === OTHER_CATEGORY ? customCategory.trim() : undefined,
       phone,
       regions,
       plan,
@@ -72,8 +107,9 @@ export default function VendorOnboarding() {
     setBusy(true);
     try {
       const created = await api<VendorOwnerDTO>('/api/vendors', { method: 'POST', json: parsed.data });
+      setDesigning(true);
+      setStep(STEPS);
       setVendor(created);
-      router.replace('/vendor');
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -83,16 +119,7 @@ export default function VendorOnboarding() {
 
   return (
     <Screen maxWidth={560}>
-      <View style={{ gap: space.sm, marginTop: space.xl }}>
-        <Text variant="caption" color={colors.inkMuted} style={{ letterSpacing: 3 }}>
-          {`שלב ${step} מתוך ${STEPS}`}
-        </Text>
-        <View style={styles.progress}>
-          {Array.from({ length: STEPS }, (_, i) => (
-            <View key={i} style={[styles.progressSeg, i < step && styles.progressOn]} />
-          ))}
-        </View>
-      </View>
+      {progress}
 
       {step === 1 && (
         <>
@@ -103,7 +130,13 @@ export default function VendorOnboarding() {
             <Text variant="caption" color={colors.inkSoft}>
               תחום
             </Text>
-            <CategoryPicker value={category} onChange={setCategory} />
+            <CategoryPicker
+              value={category}
+              onChange={setCategory}
+              custom={customCategory}
+              onCustomChange={setCustomCategory}
+              customError={customCategory ? (customCategoryError(category, customCategory) ?? undefined) : undefined}
+            />
             {category === PRODUCER_CATEGORY ? (
               <Text variant="caption" color={colors.inkSoft}>
                 מפיקות מקבלות בהמשך גם את כלי ניהול ההפקות.
@@ -142,7 +175,7 @@ export default function VendorOnboarding() {
             אפשר לדלג ולהשלים אחר כך.
           </Text>
           <PriceFields from={price.from} to={price.to} hidden={price.hidden} onChange={setPrice} />
-          <AboutField value={about} onChange={setAbout} facts={{ businessName, category, regions }} />
+          <AboutField value={about} onChange={setAbout} facts={{ businessName, category, customCategory, regions }} />
         </>
       )}
 
@@ -152,7 +185,7 @@ export default function VendorOnboarding() {
           <View style={styles.trial}>
             <Feather name="gift" size={18} color={colors.accent} />
             <Text variant="bodySmall" style={{ flex: 1 }}>
-              {`החודש הראשון עלינו: ${TRIAL_DAYS} ימים חינם בכל מסלול. בלי התחייבות, אפשר להחליף מסלול בכל רגע.`}
+              חודש ראשון חינם במסלולי Pro ו־Premium. Basic חינם תמיד. בלי התחייבות, ואפשר להחליף מסלול בכל רגע.
             </Text>
           </View>
           <View style={{ gap: space.md }}>
@@ -205,7 +238,7 @@ export default function VendorOnboarding() {
 
       <View style={styles.footer}>
         {step > 1 ? <Button variant="ghost" label="הקודם" onPress={() => setStep(step - 1)} style={{ flex: 1 }} /> : null}
-        {step < STEPS ? (
+        {step < STEPS - 1 ? (
           <Button label="המשך" disabled={!canNext} onPress={() => setStep(step + 1)} style={{ flex: 2 }} />
         ) : (
           <Button label="יצירת הפרופיל" loading={busy} onPress={finish} style={{ flex: 2 }} />
@@ -215,7 +248,157 @@ export default function VendorOnboarding() {
   );
 }
 
+/**
+ * The optional last step, after the profile exists: cover, logo and the first photos, with the same
+ * upload and crop tools as the business page. "דלג, אעשה אחר כך" goes straight to the app.
+ */
+function DesignStep({ onDone }: { onDone: () => void }) {
+  const tools = useMediaTools();
+  const { vendor, busy } = tools;
+  const window = useWindowDimensions();
+  const width = Math.min(window.width, 560) - space.lg * 2;
+  const tile = Math.floor((width - space.sm * 3) / 4);
+  const uploading = !!busy && typeof busy === 'object' && 'total' in busy ? busy : null;
+  const started = Boolean(vendor.coverUrl || vendor.logoUrl || vendor.media.length);
+  const missing = MIN_GALLERY_PHOTOS - vendor.media.length;
+
+  return (
+    <>
+      <Text variant="h1">עיצוב העמוד</Text>
+      <Text variant="bodySmall" color={colors.inkSoft}>
+        הפרופיל נוצר. זוגות מתאהבים קודם בתמונות: הוסיפו קאבר, לוגו וכמה תמונות מהעבודות שלכם. אפשר גם לדלג ולהשלים אחר כך.
+      </Text>
+
+      <View>
+        <Pressable
+          onPress={() => void tools.chooseSingle('cover')}
+          disabled={busy === 'cover'}
+          accessibilityRole="button"
+          accessibilityLabel={vendor.coverUrl ? 'החלפת תמונת הקאבר' : 'הוספת תמונת קאבר'}
+          style={[styles.designCover, { height: Math.round(width / COVER_ASPECT) }]}>
+          {vendor.coverUrl ? (
+            <Image source={vendor.coverUrl} style={StyleSheet.absoluteFill} contentFit="cover" />
+          ) : (
+            <View style={styles.designEmpty}>
+              <Feather name="image" size={24} color={colors.stoneDeep} />
+              <Text variant="caption" color={colors.inkSoft}>
+                תמונת קאבר
+              </Text>
+            </View>
+          )}
+          {busy === 'cover' ? (
+            <View style={[StyleSheet.absoluteFill, styles.designBusy]}>
+              <ActivityIndicator color={colors.inverse} />
+            </View>
+          ) : null}
+        </Pressable>
+        <Pressable
+          onPress={() => void tools.chooseSingle('logo')}
+          disabled={busy === 'logo'}
+          accessibilityRole="button"
+          accessibilityLabel={vendor.logoUrl ? 'החלפת הלוגו' : 'הוספת לוגו'}
+          style={[styles.designLogo, atStart(space.md)]}>
+          {vendor.logoUrl ? <Image source={vendor.logoUrl} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
+          {busy === 'logo' ? (
+            <ActivityIndicator color={colors.ink} />
+          ) : !vendor.logoUrl ? (
+            <Text variant="caption" color={colors.inkSoft}>
+              לוגו
+            </Text>
+          ) : null}
+        </Pressable>
+      </View>
+      <Text variant="caption" color={colors.inkMuted} style={{ marginTop: space.lg }}>
+        הקישו על הקאבר או על הלוגו כדי לבחור תמונה. לפני השמירה תוכלו למקם ולחתוך.
+      </Text>
+
+      <View style={{ gap: space.sm }}>
+        <View style={styles.designHead}>
+          <Text variant="label" style={{ fontFamily: fonts.bodyMedium }}>
+            תמונות מהעבודות שלכם
+          </Text>
+          <Text variant="caption" color={colors.inkMuted}>
+            {galleryCount(tools.count)}
+          </Text>
+        </View>
+        <View style={styles.designGrid}>
+          {vendor.media.map((m) =>
+            m.kind === 'video' ? (
+              <View key={m.id} style={[styles.designTile, styles.designVideo, { width: tile, height: tile }]}>
+                <Feather name="play" size={18} color={colors.inverse} />
+              </View>
+            ) : (
+              <Image key={m.id} source={m.url} style={[styles.designTile, { width: tile, height: tile }]} contentFit="cover" />
+            ),
+          )}
+          {!tools.full ? (
+            <Pressable
+              onPress={() => void tools.addMedia()}
+              disabled={!!uploading}
+              accessibilityRole="button"
+              accessibilityLabel="הוספת תמונות"
+              style={[styles.designTile, styles.designAdd, { width: tile, height: tile }]}>
+              {uploading ? (
+                <>
+                  <ActivityIndicator color={colors.ink} />
+                  <Text variant="caption">{`${uploading.done + 1}/${uploading.total}`}</Text>
+                </>
+              ) : (
+                <Feather name="plus" size={22} color={colors.ink} />
+              )}
+            </Pressable>
+          ) : null}
+        </View>
+        <Text variant="caption" color={colors.inkSoft}>
+          {missing > 0
+            ? `עוד ${missing === 1 ? 'תמונה אחת' : `${missing} תמונות`}, קאבר וטקסט אודות, והעמוד מוכן לשליחה לאישור.`
+            : 'מעולה. סדר, כיתובים וחיתוך אפשר לשנות בכל זמן בעמוד העסק.'}
+        </Text>
+      </View>
+
+      {tools.cropper}
+
+      <View style={styles.footer}>
+        {started ? (
+          <Button label="סיום" icon="check" disabled={!!busy} onPress={onDone} style={{ flex: 1 }} />
+        ) : (
+          <Button variant="outline" label="דלג, אעשה אחר כך" disabled={!!busy} onPress={onDone} style={{ flex: 1 }} />
+        )}
+      </View>
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
+  designCover: { width: '100%', borderRadius: radius.lg, overflow: 'hidden', backgroundColor: colors.stone },
+  designEmpty: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: space.xs },
+  designBusy: { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.3)' },
+  designLogo: {
+    position: 'absolute',
+    bottom: -space.lg,
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.offWhite,
+    borderWidth: 3,
+    borderColor: colors.background,
+  },
+  designHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  designGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  designTile: { borderRadius: radius.sm, overflow: 'hidden', backgroundColor: colors.stone },
+  designVideo: { backgroundColor: colors.night, alignItems: 'center', justifyContent: 'center' },
+  designAdd: {
+    borderWidth: hairline,
+    borderStyle: 'dashed',
+    borderColor: colors.stoneDeep,
+    backgroundColor: colors.offWhite,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
   progress: { flexDirection: 'row', gap: space.xs },
   progressSeg: { flex: 1, height: 3, borderRadius: 2, backgroundColor: colors.line },
   progressOn: { backgroundColor: colors.accent },

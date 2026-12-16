@@ -22,19 +22,24 @@ import {
   leadPaymentUpdateSchema,
   leadUpdateSchema,
   normalizeHandle,
+  receiptNudgeSchema,
   todayIso,
   type CalendarEntryDTO,
   type CoupleSearchItem,
   type LeadDetailDTO,
   type LeadListItem,
+  type LeadPaymentDTO,
   type LeadsDTO,
   type LeadStatus,
   type VendorDashboardDTO,
+  type VendorSettings,
 } from '@soon/shared';
 
 import { db } from '../db';
 import {
   availabilityEntry,
+  clientDocument,
+  contract,
   conversation,
   lead,
   leadPayment,
@@ -46,14 +51,13 @@ import {
   vendorStatDaily,
   wedding,
 } from '../db/schema';
-import { badRequest, conflict, isCheckViolation, isExclusionViolation, isUuid, notFound } from '../http';
+import { badRequest, isCheckViolation, isUuid, notFound } from '../http';
 import { parseBody, requireOwnVendor } from '../session';
 import { dayBounds } from '../services/availability';
+import { icsDocument, icsEvent, icsUtc } from '../services/ics';
 import { paidOnToInstant, syncReportedPayment } from '../services/vendor-payments';
 import { openThread, postMessage, unreadTotal } from './conversations';
 import { deleteCalendarEntry, syncCalendarEntry } from './google-calendar';
-
-const BOOKED_CONFLICT = 'יש כבר אירוע סגור ביומן בזמן הזה';
 
 // ---------- leads ----------
 
@@ -71,16 +75,19 @@ function unreadForVendorSql(ownerUserId: string) {
       and (${conversation.vendorReadAt} is null or m.created_at > ${conversation.vendorReadAt})), 0)`;
 }
 
-/** The couple has written in the thread (contact details and budget may then be shown). */
+/**
+ * The couple has written in the thread (contact details and budget may then be shown).
+ * Automatic notices (kind 'system', e.g. "the date changed") don't count.
+ */
 function coupleWroteSql(ownerUserId: string) {
   return sql<boolean>`exists (select 1 from ${message} m
-    where m.conversation_id = ${conversation.id} and m.sender_user_id <> ${ownerUserId})`;
+    where m.conversation_id = ${conversation.id} and m.sender_user_id <> ${ownerUserId} and m.kind is null)`;
 }
 
-/** The newest message came from the couple: they are waiting for the vendor. */
+/** The newest message came from the couple: they are waiting for the vendor (automatic notices aside). */
 function awaitingReplySql(ownerUserId: string) {
   return sql<boolean>`coalesce((select m.sender_user_id <> ${ownerUserId} from ${message} m
-    where m.conversation_id = ${conversation.id} order by m.created_at desc limit 1), false)`;
+    where m.conversation_id = ${conversation.id} and m.kind is null order by m.created_at desc limit 1), false)`;
 }
 
 /** Phone the vendor entered, else a partner's phone once the couple has written (privacy). */
@@ -98,6 +105,17 @@ const nextPaymentSql = sql<{ title: string; amountAgorot: number; dueDate: strin
   from ${leadPayment} p where p.lead_id = ${lead.id} and p.paid_at is null and p.due_date is not null
   order by p.due_date asc limit 1)`;
 
+/** A receipt (not cancelled) was issued for this lead. */
+const leadHasReceiptSql = sql<boolean>`exists (select 1 from ${clientDocument} d
+  where d.lead_id = "lead"."id" and d.kind = 'receipt' and d.cancelled_at is null)`;
+
+/** The vendor wants receipt reminders (settings.receiptNudges, default on). */
+const receiptNudgesOnSql = sql<boolean>`coalesce((select (v.settings->>'receiptNudges')::boolean from ${vendor} v where v.id = "lead"."vendor_id"), true)`;
+
+/** Booked / completed client with an event date and no receipt yet (reminders on). */
+const needsReceiptSql = sql<boolean>`(${lead.status} in ('booked', 'completed') and ${lead.eventDate} is not null
+  and not ${leadHasReceiptSql} and ${receiptNudgesOnSql})`;
+
 async function listLeads(vendorId: string, ownerUserId: string, where?: SQL): Promise<LeadListItem[]> {
   const rows = await db
     .select({
@@ -111,6 +129,7 @@ async function listLeads(vendorId: string, ownerUserId: string, where?: SQL): Pr
       phone: contactPhoneSql(ownerUserId),
       paid: leadPaidSql,
       nextPayment: nextPaymentSql,
+      needsReceipt: needsReceiptSql,
     })
     .from(lead)
     .leftJoin(wedding, eq(wedding.id, lead.weddingId))
@@ -118,7 +137,7 @@ async function listLeads(vendorId: string, ownerUserId: string, where?: SQL): Pr
     .where(and(eq(lead.vendorId, vendorId), where))
     .orderBy(desc(lead.updatedAt))
     .limit(500);
-  return rows.map(({ l, clientName, conversationId, unread, awaitingReply, lastMessageAt, region, phone, paid, nextPayment }) => ({
+  return rows.map(({ l, clientName, conversationId, unread, awaitingReply, lastMessageAt, region, phone, paid, nextPayment, needsReceipt }) => ({
     id: l.id,
     clientName,
     source: l.source,
@@ -137,6 +156,7 @@ async function listLeads(vendorId: string, ownerUserId: string, where?: SQL): Pr
     phone,
     paidAgorot: paid,
     nextPayment,
+    needsReceipt,
     updatedAt: l.updatedAt.toISOString(),
   }));
 }
@@ -236,7 +256,13 @@ async function loadLead(vendorId: string, ownerUserId: string, id: string): Prom
       .where(eq(lead.id, id))
       .limit(1),
     db
-      .select()
+      .select({
+        p: leadPayment,
+        receipt: sql<{ id: string; number: number } | null>`(
+          select json_build_object('id', d.id, 'number', d.number) from ${clientDocument} d
+          where d.lead_payment_id = "lead_payment"."id" and d.kind = 'receipt' and d.cancelled_at is null
+          order by d.created_at desc limit 1)`,
+      })
       .from(leadPayment)
       .where(eq(leadPayment.leadId, id))
       .orderBy(sql`coalesce(${leadPayment.dueDate}, ${leadPayment.paidAt}::date) asc nulls last`),
@@ -246,6 +272,8 @@ async function loadLead(vendorId: string, ownerUserId: string, id: string): Prom
     ...item,
     clientPhone: row!.l.clientPhone,
     clientEmail: row!.l.clientEmail,
+    clientAddress: row!.l.clientAddress,
+    clientIdNumber: row!.l.clientIdNumber,
     notes: row!.l.notes,
     packageName: row!.packageName,
     weddingId: row!.l.weddingId,
@@ -260,13 +288,15 @@ async function loadLead(vendorId: string, ownerUserId: string, id: string): Prom
         }
       : null,
     createdAt: row!.l.createdAt.toISOString(),
-    payments: payments.map((p) => ({
+    payments: payments.map(({ p, receipt }) => ({
       id: p.id,
       title: p.title,
       amountAgorot: p.amountAgorot,
       dueDate: p.dueDate,
       paidAt: p.paidAt?.toISOString() ?? null,
       note: p.note,
+      method: (p.method as LeadPaymentDTO['method']) ?? null,
+      receipt,
     })),
     calendar,
   };
@@ -278,21 +308,18 @@ async function ownLead(vendorId: string, id: string) {
   return row ?? null;
 }
 
-/** Writes that may hit the no-double-booking constraint. */
+/**
+ * Calendar writes. Booked entries may overlap (the vendor decides; the app shows a soft notice),
+ * so only the end-after-start check can fail here.
+ */
 async function calendarWrite(reply: FastifyReply, run: () => Promise<unknown>) {
   try {
     return await run();
   } catch (err) {
-    if (isExclusionViolation(err)) return conflict(reply, BOOKED_CONFLICT);
     if (isCheckViolation(err)) return badRequest(reply, 'שעת הסיום לפני שעת ההתחלה', 'endsAt');
     throw err;
   }
 }
-
-export function icsEscape(s: string) {
-  return s.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\n/g, '\\n');
-}
-export const icsTime = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 
 // ---------- couple lookup ----------
 
@@ -455,38 +482,81 @@ export async function crmRoutes(app: FastifyInstance) {
         ? or(ilike(clientNameSql, `%${q.trim()}%`), ilike(lead.clientPhone, `%${q.trim()}%`), ilike(lead.location, `%${q.trim()}%`))
         : undefined,
     );
-    const [items, counts] = await Promise.all([
+    const [items, counts, [receipts], [contracts]] = await Promise.all([
       listLeads(ctx.vendor.id, ctx.user.id, where),
       db.select({ status: lead.status, n: count() }).from(lead).where(eq(lead.vendorId, ctx.vendor.id)).groupBy(lead.status),
+      db
+        .select({ n: count() })
+        .from(clientDocument)
+        .where(and(eq(clientDocument.vendorId, ctx.vendor.id), eq(clientDocument.kind, 'receipt'), isNull(clientDocument.cancelledAt))),
+      db
+        .select({ n: count() })
+        .from(contract)
+        .where(and(eq(contract.vendorId, ctx.vendor.id), sql`${contract.status} <> 'cancelled'`)),
     ]);
-    const result: LeadsDTO = { items, counts: Object.fromEntries(counts.map((c) => [c.status, Number(c.n)])) };
+    const result: LeadsDTO = {
+      items,
+      counts: Object.fromEntries(counts.map((c) => [c.status, Number(c.n)])),
+      docCounts: { receipts: Number(receipts?.n ?? 0), contracts: Number(contracts?.n ?? 0) },
+    };
     return result;
   });
 
-  /** A client who isn't in the app (spec §14.1). */
+  /**
+   * A client who isn't in the app (spec §14.1). A deposit the client already paid is saved as a
+   * paid payment in the same transaction; its id comes back as `depositPaymentId` (for "issue a
+   * receipt?" in the app).
+   */
   app.post('/api/leads', async (request, reply) => {
     const ctx = await requireOwnVendor(request, reply);
     if (!ctx) return;
     const b = await parseBody(leadCreateSchema, request.body, reply);
     if (!b) return;
-    const [row] = await db
-      .insert(lead)
-      .values({
-        vendorId: ctx.vendor.id,
-        source: 'manual',
-        clientName: b.clientName,
-        clientPhone: b.clientPhone ?? null,
-        clientEmail: b.clientEmail ?? null,
-        eventDate: b.eventDate ?? null,
-        location: b.location ?? null,
-        guestCount: b.guestCount ?? null,
-        quotedPriceAgorot: b.quotedPrice ?? null,
-        notes: b.notes ?? null,
-        nextAction: b.nextAction ?? null,
-        nextActionAt: b.nextActionAt ? new Date(b.nextActionAt) : null,
-      })
-      .returning({ id: lead.id });
-    return reply.status(201).send(await loadLead(ctx.vendor.id, ctx.user.id, row!.id));
+    const status = b.status ?? 'new';
+    const { leadId, depositPaymentId } = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(lead)
+        .values({
+          vendorId: ctx.vendor.id,
+          source: 'manual',
+          status,
+          bookedAt: status === 'booked' || status === 'completed' ? new Date() : null,
+          clientName: b.clientName,
+          clientPhone: b.clientPhone ?? null,
+          clientEmail: b.clientEmail ?? null,
+          clientAddress: b.clientAddress ?? null,
+          clientIdNumber: b.clientIdNumber ?? null,
+          eventDate: b.eventDate ?? null,
+          location: b.location ?? null,
+          guestCount: b.guestCount ?? null,
+          quotedPriceAgorot: b.quotedPrice ?? null,
+          notes: b.notes ?? null,
+          nextAction: b.nextAction ?? null,
+          nextActionAt: b.nextActionAt ? new Date(b.nextActionAt) : null,
+        })
+        .returning({ id: lead.id });
+      let paymentId: string | null = null;
+      if (b.deposit) {
+        const [p] = await tx
+          .insert(leadPayment)
+          .values({
+            leadId: row!.id,
+            title: 'מקדמה',
+            amountAgorot: b.deposit.amount,
+            paidAt: paidOnToInstant(b.deposit.paidOn ?? todayIso()),
+            method: b.deposit.method ?? null,
+          })
+          .returning({ id: leadPayment.id });
+        paymentId = p!.id;
+        await syncReportedPayment(tx, paymentId);
+      }
+      return { leadId: row!.id, depositPaymentId: paymentId };
+    });
+    const detail = await loadLead(ctx.vendor.id, ctx.user.id, leadId);
+    // Added as already booked: the same follow-ups as moving a client to "booked" (a new client
+    // has no contract and no calendar slot yet).
+    const booked = status === 'booked';
+    return reply.status(201).send({ ...detail, depositPaymentId, suggestCalendar: booked, suggestContract: booked });
   });
 
   app.get<{ Params: { id: string } }>('/api/leads/:id', async (request, reply) => {
@@ -499,8 +569,9 @@ export async function crmRoutes(app: FastifyInstance) {
 
   /**
    * Update a lead. Moving to "booked" returns `suggestCalendar` when the lead has no booked
-   * slot yet — the app then offers a prefilled "add to calendar" (spec §11); nothing is created
-   * without the vendor's confirmation.
+   * slot yet — the app then offers a prefilled "add to calendar" (spec §11) — and
+   * `suggestContract` when it has no contract yet. Nothing is created without the vendor's
+   * confirmation.
    */
   app.patch<{ Params: { id: string } }>('/api/leads/:id', async (request, reply) => {
     const ctx = await requireOwnVendor(request, reply);
@@ -519,6 +590,8 @@ export async function crmRoutes(app: FastifyInstance) {
     if (b.clientName !== undefined) set.clientName = b.clientName;
     if (b.clientPhone !== undefined) set.clientPhone = b.clientPhone;
     if (b.clientEmail !== undefined) set.clientEmail = b.clientEmail;
+    if (b.clientAddress !== undefined) set.clientAddress = b.clientAddress;
+    if (b.clientIdNumber !== undefined) set.clientIdNumber = b.clientIdNumber;
     if (b.eventDate !== undefined) set.eventDate = b.eventDate;
     if (b.location !== undefined) set.location = b.location;
     if (b.guestCount !== undefined) set.guestCount = b.guestCount;
@@ -531,7 +604,16 @@ export async function crmRoutes(app: FastifyInstance) {
     const detail = await loadLead(ctx.vendor.id, ctx.user.id, current.id);
     const becameBooked = b.status === 'booked' && current.status !== 'booked';
     const suggestCalendar = becameBooked && !detail!.calendar.some((e) => e.status === 'booked');
-    return { ...detail, suggestCalendar };
+    let suggestContract = false;
+    if (becameBooked) {
+      const [c] = await db
+        .select({ id: contract.id })
+        .from(contract)
+        .where(and(eq(contract.vendorId, ctx.vendor.id), eq(contract.leadId, current.id), sql`${contract.status} <> 'cancelled'`))
+        .limit(1);
+      suggestContract = !c;
+    }
+    return { ...detail, suggestCalendar, suggestContract };
   });
 
   app.delete<{ Params: { id: string } }>('/api/leads/:id', async (request, reply) => {
@@ -554,7 +636,7 @@ export async function crmRoutes(app: FastifyInstance) {
     if (!current) return notFound(reply);
     const b = await parseBody(leadPaymentInputSchema, request.body, reply);
     if (!b) return;
-    await db.transaction(async (tx) => {
+    const paymentId = await db.transaction(async (tx) => {
       const [row] = await tx
         .insert(leadPayment)
         .values({
@@ -563,12 +645,15 @@ export async function crmRoutes(app: FastifyInstance) {
           amountAgorot: b.amount,
           dueDate: b.dueDate ?? null,
           paidAt: b.paidOn ? paidOnToInstant(b.paidOn) : b.paid ? new Date() : null,
+          method: b.method ?? null,
           note: b.note ?? null,
         })
         .returning({ id: leadPayment.id });
       await syncReportedPayment(tx, row!.id);
+      return row!.id;
     });
-    return reply.status(201).send(await loadLead(ctx.vendor.id, ctx.user.id, current.id));
+    const detail = await loadLead(ctx.vendor.id, ctx.user.id, current.id);
+    return reply.status(201).send({ ...detail, paymentId });
   });
 
   app.patch<{ Params: { id: string; pid: string } }>('/api/leads/:id/payments/:pid', async (request, reply) => {
@@ -584,6 +669,7 @@ export async function crmRoutes(app: FastifyInstance) {
     if (b.dueDate !== undefined) set.dueDate = b.dueDate;
     if (b.paid !== undefined) set.paidAt = b.paid ? new Date() : null;
     if (b.paidOn !== undefined) set.paidAt = b.paidOn ? paidOnToInstant(b.paidOn) : null;
+    if (b.method !== undefined) set.method = b.method;
     if (b.note !== undefined) set.note = b.note;
     const found = await db.transaction(async (tx) => {
       const [row] = await tx
@@ -606,6 +692,29 @@ export async function crmRoutes(app: FastifyInstance) {
     // The couple's mirror goes with it (wedding_payment.lead_payment_id cascades).
     await db.delete(leadPayment).where(and(eq(leadPayment.id, request.params.pid), eq(leadPayment.leadId, current.id)));
     return loadLead(ctx.vendor.id, ctx.user.id, current.id);
+  });
+
+  /**
+   * The dashboard's "issue a receipt?" reminder: "later" hides it for this client for a week,
+   * "never" turns receipt reminders off (settings.receiptNudges; back on in the settings).
+   */
+  app.post<{ Params: { id: string } }>('/api/leads/:id/receipt-nudge', async (request, reply) => {
+    const ctx = await requireOwnVendor(request, reply);
+    if (!ctx) return;
+    const current = await ownLead(ctx.vendor.id, request.params.id);
+    if (!current) return notFound(reply);
+    const b = await parseBody(receiptNudgeSchema, request.body, reply);
+    if (!b) return;
+    if (b.action === 'later') {
+      await db.update(lead).set({ receiptNudgeDismissedAt: new Date() }).where(eq(lead.id, current.id));
+    } else {
+      const off: Partial<VendorSettings> = { receiptNudges: false };
+      await db
+        .update(vendor)
+        .set({ settings: sql`coalesce(${vendor.settings}, '{}'::jsonb) || ${JSON.stringify(off)}::jsonb` })
+        .where(eq(vendor.id, ctx.vendor.id));
+    }
+    return { ok: true };
   });
 
   // ----- calendar -----
@@ -717,25 +826,16 @@ export async function crmRoutes(app: FastifyInstance) {
     if (!isUuid(request.params.id)) return notFound(reply);
     const [e] = await listEntries(ctx.vendor.id, eq(availabilityEntry.id, request.params.id));
     if (!e) return notFound(reply);
-    const summary = e.title ?? e.clientName ?? 'SOON';
+    const summary = e.title ?? e.coupleNames ?? e.clientName ?? 'SOON';
     const description = [e.clientName, e.clientPhone, e.note].filter(Boolean).join('\n');
-    const ics = [
+    const ics = icsDocument([
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
       'PRODID:-//SOON//Calendar//HE',
-      'BEGIN:VEVENT',
-      `UID:${e.id}@soon`,
-      `DTSTAMP:${icsTime(new Date())}`,
-      `DTSTART:${icsTime(new Date(e.startsAt))}`,
-      `DTEND:${icsTime(new Date(e.endsAt))}`,
-      `SUMMARY:${icsEscape(summary)}`,
-      e.location ? `LOCATION:${icsEscape(e.location)}` : '',
-      description ? `DESCRIPTION:${icsEscape(description)}` : '',
-      'END:VEVENT',
+      'METHOD:PUBLISH',
+      ...icsEvent(e, { stamp: icsUtc(new Date()), summary, description }),
       'END:VCALENDAR',
-    ]
-      .filter(Boolean)
-      .join('\r\n');
+    ]);
     return reply
       .header('Content-Type', 'text/calendar; charset=utf-8')
       .header('Content-Disposition', `attachment; filename="soon-${e.id.slice(0, 8)}.ics"`)
@@ -751,7 +851,8 @@ export async function crmRoutes(app: FastifyInstance) {
     const now = new Date();
     const yearStart = `${today.slice(0, 4)}-01-01`;
 
-    const [[leadStats], [views], series, [saves], [revenue], [collected], [rating], upcoming, followUps, unread] = await Promise.all([
+    const receiptNudges = ctx.vendor.settings?.receiptNudges !== false;
+    const [[leadStats], [views], series, [saves], [revenue], [collected], [rating], upcoming, followUps, unread, receiptDue] = await Promise.all([
       db
         .select({
           newLeads: sql<number>`count(*) filter (where ${lead.status} = 'new')::int`,
@@ -792,6 +893,26 @@ export async function crmRoutes(app: FastifyInstance) {
         and(isNotNull(lead.nextActionAt), lt(lead.nextActionAt, new Date(now.getTime() + 3 * 86_400_000)), inArray(lead.status, ACTIVE_LEAD_STATUSES)),
       ),
       unreadTotal({ side: 'vendor', vendorId: vid }, ctx.user.id),
+      // "Was {name}'s event paid? Let's issue a receipt": events 3–90 days ago, no receipt, not
+      // snoozed in the last week. Oldest first; the app asks about one per open.
+      receiptNudges
+        ? db
+            .select({ leadId: lead.id, clientName: clientNameSql, eventDate: sql<string>`${lead.eventDate}::text` })
+            .from(lead)
+            .leftJoin(wedding, eq(wedding.id, lead.weddingId))
+            .where(
+              and(
+                eq(lead.vendorId, vid),
+                inArray(lead.status, ['booked', 'completed']),
+                gte(lead.eventDate, addDays(today, -90)),
+                lt(lead.eventDate, addDays(today, -2)),
+                or(isNull(lead.receiptNudgeDismissedAt), lt(lead.receiptNudgeDismissedAt, new Date(now.getTime() - 7 * 86_400_000))),
+                sql`not ${leadHasReceiptSql}`,
+              ),
+            )
+            .orderBy(asc(lead.eventDate))
+            .limit(5)
+        : Promise.resolve([] as VendorDashboardDTO['receiptDue']),
     ]);
 
     const [booked] = await db
@@ -818,6 +939,7 @@ export async function crmRoutes(app: FastifyInstance) {
       upcoming,
       followUps: followUps.sort((a, b) => (a.nextActionAt ?? '').localeCompare(b.nextActionAt ?? '')).slice(0, 5),
       viewsSeries: series,
+      receiptDue,
     };
     return dto;
   });

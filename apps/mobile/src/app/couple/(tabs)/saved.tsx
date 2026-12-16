@@ -8,6 +8,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { BoardDTO, SavedVendorDTO } from '@soon/shared';
 
 import { Button } from '@/components/Button';
+import { GuideTarget } from '@/components/GuideTarget';
 import { PressableScale, Reveal } from '@/components/motion';
 import { Loading, Screen } from '@/components/Screen';
 import { Segmented } from '@/components/Segmented';
@@ -39,14 +40,16 @@ export default function Saved() {
         void boards.refetch();
         void saved.refetch();
       }}>
-      <Segmented
-        options={[
-          { key: 'boards', label: `לוחות השראה${boards.data ? ` · ${boards.data.length}` : ''}` },
-          { key: 'vendors', label: `ספקים${saved.data ? ` · ${saved.data.length}` : ''}` },
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
+      <GuideTarget id="couple.saved.tabs">
+        <Segmented
+          options={[
+            { key: 'boards', label: `לוחות השראה${boards.data ? ` · ${boards.data.length}` : ''}` },
+            { key: 'vendors', label: `ספקים${saved.data ? ` · ${saved.data.length}` : ''}` },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+      </GuideTarget>
       {tab === 'boards' ? <Boards q={boards} cols={cols} /> : <Vendors q={saved} cols={cols} />}
     </Screen>
   );

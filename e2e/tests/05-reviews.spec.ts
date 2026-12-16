@@ -2,7 +2,10 @@ import { expect, test } from '@playwright/test';
 
 import { inquire, makeCouple, makeVendor, ok, open, pageAs, uid } from './helpers';
 
-/** Reviews only after an interaction; they show on the vendor page and in search; vendors reply. */
+/**
+ * Reviews (SOON-005) only once the vendor answered (or REVIEW_NO_REPLY_DAYS without an answer);
+ * they show on the vendor page and in search with a context tag; vendors reply.
+ */
 test('a couple reviews a vendor after contacting them', async ({ browser }) => {
   const tag = `ב${uid()}`;
   const vendor = await makeVendor({ businessName: `${tag} מוזיקה`, category: 'dj', plan: 'basic' });
@@ -17,10 +20,17 @@ test('a couple reviews a vendor after contacting them', async ({ browser }) => {
   expect(denied.status()).toBe(403);
   await open(cp, `/couple/vendors/${vendor.vendor.id}`);
   await cp.getByRole('button', { name: 'כתיבת ביקורת' }).click();
-  await expect(cp.getByText(/אפשר לכתוב ביקורת אחרי שפניתם לספק/)).toBeVisible();
+  await expect(cp.getByText(/אפשר לכתוב ביקורת על עסק שהייתם איתו בקשר/)).toBeVisible();
 
-  // 2. After a message, the review form opens; the couple rates and writes.
-  await inquire(couple, vendor.vendor.id);
+  // 2. Just wrote: not yet (the couple waits for an answer). Once the vendor answers, the form opens.
+  const conversationId = await inquire(couple, vendor.vendor.id);
+  const waiting = await ok(await couple.api.get(`/api/vendors/${vendor.vendor.id}/my-review`));
+  expect(waiting.canReview).toBe(false);
+  expect(waiting.reason).toBe('wait');
+  await ok(await vendor.api.post(`/api/conversations/${conversationId}/messages`, { data: { body: 'היי! נשמח לשמוע עוד על החתונה' } }));
+  const allowed = await ok(await couple.api.get(`/api/vendors/${vendor.vendor.id}/my-review`));
+  expect(allowed.canReview).toBe(true);
+  expect(allowed.context).toBe('contact');
   await open(cp, `/couple/vendors/${vendor.vendor.id}`);
   await cp.getByRole('button', { name: 'כתיבת ביקורת' }).click();
   await cp.getByLabel('5 כוכבים').first().click();
@@ -54,4 +64,5 @@ test('a couple reviews a vendor after contacting them', async ({ browser }) => {
   await ok(await couple.api.put(`/api/vendors/${vendor.vendor.id}/my-review`, { data: { rating: 5, body: `${text} (עודכן)` } }));
   const after = await ok(await couple.api.get(`/api/vendors/${vendor.vendor.slug}/reviews`));
   expect((after.items ?? after)[0].verified).toBe(true);
+  expect((after.items ?? after)[0].context).toBe('worked');
 });

@@ -1,0 +1,1 @@
+ALTER TABLE "contract" ADD COLUMN "fields" jsonb DEFAULT '{}'::jsonb NOT NULL;

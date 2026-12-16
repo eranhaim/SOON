@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -11,6 +11,8 @@ import { Text } from '@/components/Text';
 import { BudgetCategoryFields, NamesFields, WhenWhereFields, type WeddingFormState } from '@/components/WeddingForm';
 import { api, errorMessage } from '@/lib/api';
 import { keys } from '@/lib/query';
+import { useSessionUser } from '@/lib/session';
+import { safeNext } from '@/lib/social';
 import { colors, hairline, space } from '@/theme/tokens';
 
 const STEPS = [
@@ -23,8 +25,11 @@ const STEPS = [
 export default function CoupleOnboarding() {
   const qc = useQueryClient();
   const [step, setStep] = useState(0);
+  const next = safeNext(useLocalSearchParams<{ next?: string }>().next);
+  const { user } = useSessionUser();
   const [form, setForm] = useState<WeddingFormState>({
-    partner1Name: '',
+    // The name from sign-up starts partner 1 (first name only), like the vendor onboarding.
+    partner1Name: (user?.name ?? '').trim().split(/\s+/)[0] ?? '',
     partner2Name: '',
     phone: '',
     weddingDate: null,
@@ -58,7 +63,7 @@ export default function CoupleOnboarding() {
     try {
       const wedding = await api<WeddingDTO>('/api/weddings', { method: 'POST', json: parsed.data });
       qc.setQueryData(keys.wedding, { wedding });
-      router.replace('/couple');
+      router.replace((next ?? '/couple') as Href);
     } catch (err) {
       setError(errorMessage(err));
     } finally {

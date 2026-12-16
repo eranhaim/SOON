@@ -12,6 +12,7 @@ import { useChrome } from '@/components/AppChrome';
 import { Button } from '@/components/Button';
 import { CountBadge } from '@/components/CountBadge';
 import { CoverPicker, DEFAULT_COVER } from '@/components/CoverPicker';
+import { GuideTarget } from '@/components/GuideTarget';
 import { PressableScale, Reveal, useCountUp } from '@/components/motion';
 import { ProgressBar } from '@/components/Progress';
 import { Loading, Screen } from '@/components/Screen';
@@ -64,10 +65,10 @@ export default function CoupleHome() {
           {/* The app bar above holds the logo and the top safe area. */}
           <View style={[styles.heroTop, { paddingTop: (chrome.top ? 0 : insets.top) + space.md }]}>
             <View />
-            <View style={styles.heroActions}>
+            <GuideTarget id="couple.home.actions" style={styles.heroActions}>
               <GlassButton icon="message-circle" label="הודעות" badge={unread} onPress={() => router.push('/messages' as Href)} />
               <GlassButton icon="camera" label="תמונת רקע" onPress={() => setCoverOpen(true)} />
-            </View>
+            </GuideTarget>
           </View>
 
           <View style={styles.heroText}>
@@ -101,42 +102,44 @@ export default function CoupleHome() {
 
         <View style={styles.body}>
           {/* ---- Progress tiles (spec §4: Budget, Vendors, Tasks, Next Event) ---- */}
-          <Reveal index={3} style={styles.tilesCard}>
-            <View style={styles.tilesRow}>
-              <Tile
-                label="תקציב"
-                value={formatAgorot(h.budget.committedAgorot)}
-                of={budgetTotal ? `מתוך ${formatAgorot(budgetTotal)}` : 'הגדירו תקציב'}
-                progress={budgetTotal ? h.budget.committedAgorot / budgetTotal : 0}
-                href="/couple/planning/budget"
-              />
-              <View style={styles.vRule} />
-              <Tile
-                label="ספקים"
-                value={String(h.vendors.closed)}
-                of={`מתוך ${vendorsTotal} נסגרו`}
-                progress={vendorsTotal ? h.vendors.closed / vendorsTotal : 0}
-                href="/couple/planning/vendors"
-              />
-            </View>
-            <View style={styles.hRule} />
-            <View style={styles.tilesRow}>
-              <Tile
-                label="משימות"
-                value={String(h.tasks.done)}
-                of={`מתוך ${tasksTotal} הושלמו`}
-                progress={tasksTotal ? h.tasks.done / tasksTotal : 0}
-                href="/couple/planning/checklist"
-              />
-              <View style={styles.vRule} />
-              <Tile
-                label="האירוע הבא"
-                title={h.nextEvent?.title ?? (h.tasks.next ? `תזכורת: ${h.tasks.next.title}` : 'אין אירועים קרובים')}
-                of={h.nextEvent ? formatDateTime(h.nextEvent.startsAt) : ''}
-                href="/couple/planning/calendar"
-              />
-            </View>
-          </Reveal>
+          <GuideTarget id="couple.home.tiles">
+            <Reveal index={3} style={styles.tilesCard}>
+              <View style={styles.tilesRow}>
+                <Tile
+                  label="תקציב"
+                  value={formatAgorot(h.budget.committedAgorot)}
+                  of={budgetTotal ? `מתוך ${formatAgorot(budgetTotal)}` : 'הגדירו תקציב'}
+                  progress={budgetTotal ? h.budget.committedAgorot / budgetTotal : 0}
+                  href="/couple/planning/budget"
+                />
+                <View style={styles.vRule} />
+                <Tile
+                  label="ספקים"
+                  value={String(h.vendors.closed)}
+                  of={`מתוך ${vendorsTotal} נסגרו`}
+                  progress={vendorsTotal ? h.vendors.closed / vendorsTotal : 0}
+                  href="/couple/planning/vendors"
+                />
+              </View>
+              <View style={styles.hRule} />
+              <View style={styles.tilesRow}>
+                <Tile
+                  label="משימות"
+                  value={String(h.tasks.done)}
+                  of={`מתוך ${tasksTotal} הושלמו`}
+                  progress={tasksTotal ? h.tasks.done / tasksTotal : 0}
+                  href="/couple/planning/checklist"
+                />
+                <View style={styles.vRule} />
+                <Tile
+                  label="האירוע הבא"
+                  title={h.nextEvent?.title ?? (h.tasks.next ? `תזכורת: ${h.tasks.next.title}` : 'אין אירועים קרובים')}
+                  of={h.nextEvent ? formatDateTime(h.nextEvent.startsAt) : ''}
+                  href="/couple/planning/calendar"
+                />
+              </View>
+            </Reveal>
+          </GuideTarget>
 
           {/* ---- Nudges ---- */}
           {h.insights.length ? (

@@ -27,6 +27,7 @@ import { formatDayDots } from '@/lib/dates';
 import { keys } from '@/lib/query';
 import { useWedding } from '@/lib/wedding';
 import { colors, fonts, hairline, radius, shadow, space, textStart } from '@/theme/tokens';
+import { vendorsText } from '@/lib/plural';
 
 type Filters = {
   q: string;
@@ -215,7 +216,7 @@ export default function Explore() {
       </View>
       <View style={styles.metaRow}>
         <Text variant="caption" color={colors.inkSoft} style={{ flex: 1 }}>
-          {total != null ? `${total} ספקים` : ' '}
+          {total != null ? vendorsText(total) : ' '}
         </Text>
         <Pressable
           onPress={() => {

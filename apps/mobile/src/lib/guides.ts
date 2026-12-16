@@ -1,10 +1,15 @@
 /**
  * First-visit guides, one per screen. Each guide is 1–3 short steps about what the screen does.
- * Matched by path (expo-router pathname). Shown once per user and device; skippable at any step.
+ * Matched by path (expo-router pathname). Shown once per user (saved on the server, so a new
+ * device or browser does not repeat them); skippable at any step.
+ *
+ * A step with a `target` spotlights that element (a coach mark). Screens mark targets with
+ * <GuideTarget id="…"> (components/GuideTarget); bottom-bar tabs are `tab:<href>`. A target that
+ * is not on screen falls back to a centred card.
  */
 import type { IconName } from '@/components/ui';
 
-export type GuideStep = { icon: IconName; title: string; body: string };
+export type GuideStep = { icon: IconName; title: string; body: string; target?: string };
 export type Guide = { key: string; role: 'couple' | 'vendor'; match: (path: string) => boolean; steps: GuideStep[] };
 
 const is = (p: string) => (path: string) => path === p;
@@ -18,8 +23,18 @@ export const GUIDES: Guide[] = [
     match: is('/couple'),
     steps: [
       { icon: 'heart', title: 'ברוכים הבאים ל־SOON', body: 'כל התכנון של החתונה במקום אחד: ספקים, תקציב, מוזמנים, משימות, הזמנה ואתר חתונה.' },
-      { icon: 'grid', title: 'המסך שלכם', body: 'ספירה לאחור, מצב התקציב, הספקים שסגרתם והמשימות הקרובות. כל אריח נפתח בלחיצה.' },
-      { icon: 'camera', title: 'בהתאמה אישית', body: 'כפתור המצלמה מחליף את תמונת הרקע, גם לתמונה מהגלריה שלכם. כפתור ההודעות מציג בעיגול אדום כמה הודעות חדשות מחכות.' },
+      {
+        icon: 'grid',
+        title: 'המסך שלכם',
+        body: 'ספירה לאחור, מצב התקציב, הספקים שסגרתם והמשימות הקרובות. כל אריח נפתח בלחיצה.',
+        target: 'couple.home.tiles',
+      },
+      {
+        icon: 'camera',
+        title: 'בהתאמה אישית',
+        body: 'כפתור המצלמה מחליף את תמונת הרקע, גם לתמונה מהגלריה שלכם. כפתור ההודעות מציג בעיגול אדום כמה הודעות חדשות מחכות.',
+        target: 'couple.home.actions',
+      },
     ],
   },
   {
@@ -48,7 +63,12 @@ export const GUIDES: Guide[] = [
     match: is('/couple/saved'),
     steps: [
       { icon: 'heart', title: 'שמורים', body: 'הספקים ששמרתם, ברשימה אחת משותפת לשניכם.' },
-      { icon: 'layers', title: 'לוחות השראה', body: 'אספו תמונות לפי נושא, כמו שמלה, פרחים או עיצוב, כדי לראות מה אתם אוהבים ולהראות לספקים.' },
+      {
+        icon: 'layers',
+        title: 'לוחות השראה',
+        body: 'אספו תמונות לפי נושא, כמו שמלה, פרחים או עיצוב, כדי לראות מה אתם אוהבים ולהראות לספקים. כאן עוברים בין הלוחות לספקים.',
+        target: 'couple.saved.tabs',
+      },
     ],
   },
   {
@@ -57,7 +77,12 @@ export const GUIDES: Guide[] = [
     match: is('/couple/planning'),
     steps: [
       { icon: 'grid', title: 'כלי התכנון', body: 'תקציב, ספקים, צ׳קליסט, יומן, מוזמנים, הזמנה, אתר החתונה ופלייליסט. כל כלי נפתח בלחיצה.' },
-      { icon: 'feather', title: 'היועצת של SOON', body: 'שאלו כל שאלה על התכנון. היועצת מכירה את התאריך, התקציב והספקים שלכם.' },
+      {
+        icon: 'feather',
+        title: 'היועצת של SOON',
+        body: 'שאלו כל שאלה על התכנון. היועצת מכירה את התאריך, התקציב והספקים שלכם.',
+        target: 'couple.planning.advisor',
+      },
     ],
   },
   {
@@ -65,8 +90,18 @@ export const GUIDES: Guide[] = [
     role: 'couple',
     match: is('/couple/profile'),
     steps: [
-      { icon: 'user-plus', title: 'מתכננים יחד', body: '"הזמנת בן/בת הזוג" שולח קישור. אחרי ההצטרפות שניכם רואים ועורכים את אותה חתונה.' },
-      { icon: 'users', title: 'קהילת זוגות', body: 'הצטרפו כדי להתייעץ עם זוגות שמתחתנים בתקופה שלכם. כאן גם עורכים את פרטי החתונה ומתנתקים.' },
+      {
+        icon: 'user-plus',
+        title: 'מתכננים יחד',
+        body: '"הזמנת בן/בת הזוג" שולח קישור. אחרי ההצטרפות שניכם רואים ועורכים את אותה חתונה.',
+        target: 'couple.profile.invite',
+      },
+      {
+        icon: 'users',
+        title: 'קהילת זוגות',
+        body: 'הצטרפו כדי להתייעץ עם זוגות שמתחתנים בתקופה שלכם. כאן גם עורכים את פרטי החתונה ומתנתקים.',
+        target: 'couple.profile.community',
+      },
     ],
   },
   {
@@ -166,8 +201,18 @@ export const GUIDES: Guide[] = [
     match: is('/vendor'),
     steps: [
       { icon: 'briefcase', title: 'ברוכים הבאים ל־SOON', body: 'כאן זוגות מוצאים אתכם, ואתם מנהלים את העסק: פניות, לקוחות, יומן וכספים.' },
-      { icon: 'trending-up', title: 'הדשבורד', body: 'הכנסות השנה, פניות חדשות, האירועים הקרובים ומשימות מעקב, במבט אחד.' },
-      { icon: 'menu', title: 'הלשוניות למטה', body: 'יומן, לקוחות, הודעות ו"העסק" לעמוד, לנתונים, לכספים ולהגדרות.' },
+      {
+        icon: 'trending-up',
+        title: 'הדשבורד',
+        body: 'הכנסות השנה, פניות חדשות, האירועים הקרובים ומשימות מעקב, במבט אחד.',
+        target: 'vendor.dashboard',
+      },
+      {
+        icon: 'users',
+        title: 'הלקוחות שלכם',
+        body: 'בלשונית "לקוחות" כל הפניות והלקוחות: שלב, הצעת מחיר, תשלומים ומעקב. לידה: יומן, הודעות ו"העסק".',
+        target: 'tab:/vendor/leads',
+      },
     ],
   },
   {
@@ -175,9 +220,19 @@ export const GUIDES: Guide[] = [
     role: 'vendor',
     match: is('/vendor/calendar'),
     steps: [
-      { icon: 'calendar', title: 'היומן שלכם', body: 'לחצו על יום כדי לראות מה בו. "+" מוסיף אירוע, פגישה, שיחת התאמה או יום חופש.' },
+      {
+        icon: 'calendar',
+        title: 'היומן שלכם',
+        body: 'לחצו על יום כדי לראות מה בו. "צור אירוע" מוסיף אירוע, פגישה, שיחת התאמה או יום חופש. לחיצה על רשומה פותחת את כל הפרטים לעריכה.',
+        target: 'vendor.calendar.add',
+      },
       { icon: 'heart', title: 'משייכים זוג', body: 'בחרו זוג מ־SOON: הרשומה תופיע בכרטיס הלקוח וגם ביומן של הזוג. אפשר להוסיף מקום ומקדמה.' },
-      { icon: 'refresh-cw', title: 'סנכרון', body: 'כפתור הסנכרון מחבר את היומן ל־Google או ל־Apple, כך שהכול מופיע גם בטלפון.' },
+      {
+        icon: 'refresh-cw',
+        title: 'סנכרון',
+        body: 'כפתור הסנכרון מחבר את היומן ל־Google בלחיצה אחת, או ליומן של Apple, כך שהכול מופיע גם בטלפון.',
+        target: 'vendor.calendar.sync',
+      },
     ],
   },
   {
@@ -212,8 +267,19 @@ export const GUIDES: Guide[] = [
     role: 'vendor',
     match: is('/vendor/business'),
     steps: [
-      { icon: 'link', title: 'הקישור שלכם', body: 'הקישור לעמוד העסק. שימו אותו בביו באינסטגרם או שלחו ללקוחות.' },
-      { icon: 'settings', title: 'כל העסק', body: 'עמוד העסק, נתונים, הכנסות והוצאות, מסמכים ללקוחות, מנוי והגדרות.' },
+      {
+        icon: 'eye',
+        title: 'עמוד העסק',
+        body: 'כך זוגות רואים אתכם. לחיצה על התמונה פותחת את העמוד, ושם עורכים כל חלק.',
+        target: 'vendor.business.page',
+      },
+      {
+        icon: 'link',
+        title: 'הקישור שלכם',
+        body: 'הקישור לעמוד העסק. שימו אותו בביו באינסטגרם או שלחו ללקוחות.',
+        target: 'vendor.business.link',
+      },
+      { icon: 'settings', title: 'כל העסק', body: 'נתונים, הכנסות והוצאות, מסמכים וחוזים ללקוחות, מנוי והגדרות.' },
     ],
   },
   {
@@ -247,13 +313,19 @@ export const GUIDES: Guide[] = [
     key: 'vendor-finance',
     role: 'vendor',
     match: is('/vendor/finance'),
-    steps: [{ icon: 'trending-up', title: 'כספים', body: 'הכנסות ומה צפוי להיכנס, הוצאות עם קבלות, ומסמכים ללקוחות: קבלות, הצעות מחיר ודרישות תשלום.' }],
+    steps: [{ icon: 'trending-up', title: 'הכנסות ונתונים', body: 'הכנסות ומה צפוי להיכנס, וגם צפיות, שמירות, פניות ועסקאות. קבלות, הוצאות וחוזים נמצאים ב"המסמכים שלי".' }],
+  },
+  {
+    key: 'vendor-documents',
+    role: 'vendor',
+    match: is('/vendor/documents'),
+    steps: [{ icon: 'file-text', title: 'המסמכים שלי', body: 'קבלות, הוצאות וחוזים במקום אחד, עם סיכום לכל חודש. בהגדרות אפשר להוסיף את המייל של רואה החשבון, והוא יקבל עותק של כל מסמך.' }],
   },
   {
     key: 'vendor-subscription',
     role: 'vendor',
     match: is('/vendor/subscription'),
-    steps: [{ icon: 'award', title: 'המנוי', body: 'החודש הראשון חינם. Pro ו־Premium מוסיפים כלים, חשיפה בראש החיפוש ותג "מומלץ".' }],
+    steps: [{ icon: 'award', title: 'המנוי', body: 'החודש הראשון חינם. Pro מוסיף כלים לניהול העסק. Premium מוסיף חשיפה בראש החיפוש ותג "מקודם", לעמוד עם תמונות ו"אודות".' }],
   },
   {
     key: 'vendor-settings',

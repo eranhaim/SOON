@@ -40,22 +40,27 @@ test('vendor sends a contract in the chat and the couple signs it with a drawn s
   await vp.getByTestId('create-contract').click();
   await expect(vp).toHaveURL(/\/vendor\/contracts\/[0-9a-f-]{36}/);
   const contractId = vp.url().split('/').pop()!.split('?')[0]!;
+  // The screen opens straight in the editor: values from the card, no raw marks.
   const doc = vp.getByTestId('contract-document');
   await expect(doc).toContainText('רוני');
   await expect(doc).toContainText(vendor.vendor.businessName);
-  await expect(vp.getByTestId('open-blanks')).toHaveCount(0);
+  await expect(doc).not.toContainText('{{');
+  await expect(doc).not.toContainText('#');
+  await expect(vp.getByTestId('missing-count')).toContainText('הכל מולא');
 
-  // 2. The vendor changes the price in the text editor and saves.
-  await vp.getByText('עריכת טקסט').click();
-  const input = vp.getByTestId('contract-body-input');
+  // 2. The vendor changes the price in the paragraph editor; the draft saves itself.
+  await doc.getByText(/8,500 ₪/).click();
+  const input = vp.getByTestId('block-input');
   const text = await input.inputValue();
   expect(text).toContain('8,500 ₪');
   await input.fill(text.replace('8,500 ₪', '9,200 ₪'));
-  await vp.getByTestId('save-contract').click();
-  await expect.poll(async () => (await ok(await vendor.api.get(`/api/vendors/me/contracts/${contractId}`))).body).toContain('9,200 ₪');
+  await vp.getByTestId('block-done').click();
+  await expect(doc).toContainText('9,200 ₪');
+  await expect
+    .poll(async () => (await ok(await vendor.api.get(`/api/vendors/me/contracts/${contractId}`))).body, { timeout: 20_000 })
+    .toContain('9,200 ₪');
 
-  // 3. Sign and send: the vendor draws a signature in the box.
-  await vp.getByText('תצוגה', { exact: true }).click();
+  // 3. Sign and send: the vendor draws a signature in the box. Nothing is missing, so no warning.
   await vp.getByTestId('open-send').click();
   await drawSignature(vp);
   await vp.getByTestId('send-contract').click();
@@ -64,6 +69,9 @@ test('vendor sends a contract in the chat and the couple signs it with a drawn s
   expect(sent.token).toBeTruthy();
   // A sent contract is locked for edits.
   expect((await vendor.api.put(`/api/vendors/me/contracts/${contractId}`, { data: { body: 'x' } })).ok()).toBe(false);
+  // Sending moved the client to "booked".
+  const leadAfter = (await ok(await vendor.api.get('/api/leads'))).items.find((l: { id: string }) => l.id === leadId);
+  expect(leadAfter.status).toBe('booked');
 
   // 4. The couple finds the contract card in the chat and opens the signing page.
   const cp = await pageAs(browser, couple);
@@ -100,6 +108,13 @@ test('vendor sends a contract in the chat and the couple signs it with a drawn s
   expect(html).toContain('הרצל 10');
   expect(html).toContain('<svg');
   expect(html).toContain('9,200');
+  // The public copy (anyone with the link) masks the ID number and hides the IP (SOON-012).
+  const pub = await (await couple.api.get(`/api/contracts/${sent.token}/print`)).text();
+  expect(pub).toContain('9,200');
+  expect(pub).toContain('*****018');
+  expect(pub).not.toContain('000000018');
+  expect(pub).not.toContain('IP <span');
+  expect(html).toContain('IP <span');
 
   // A second signature is refused; the library filter finds the signed contract.
   const again = await couple.api.post(`/api/contracts/${sent.token}/sign`, {
@@ -112,6 +127,52 @@ test('vendor sends a contract in the chat and the couple signs it with a drawn s
   // 6. The couple's own list shows the signed contract.
   await open(cp, '/couple/planning/contracts');
   await expect(cp.getByText(/נחתם/).first()).toBeVisible();
+});
+
+/**
+ * A saved template → a contract with no client in the CRM. Missing details warn, they do not
+ * block: the vendor sends anyway, the blanks print as lines, and a booked client card opens.
+ */
+test('a contract from my template with missing details is sent after a warning', async ({ browser }) => {
+  const vendor = await makeVendor({ businessName: `אולם ${uid()}`, plan: 'pro' });
+  const tpl = await ok(await vendor.api.post('/api/vendors/me/contract-templates', { data: { name: 'תבנית חסרה E2E', body: TEMPLATE } }));
+  const vp = await pageAs(browser, vendor);
+
+  await open(vp, `/vendor/contracts/template/${tpl.id}`);
+  await expect(vp.getByTestId('template-document')).toContainText('ביטול עד 60 יום');
+  await expect(vp.getByTestId('template-document')).not.toContainText('{{');
+  await vp.getByRole('button', { name: 'חוזה ללקוח מהתבנית' }).click();
+  // No clients yet: the name is optional and the contract opens at once.
+  await vp.getByTestId('create-contract').click();
+  await expect(vp).toHaveURL(/\/vendor\/contracts\/[0-9a-f-]{36}/);
+  const contractId = vp.url().split('/').pop()!.split('?')[0]!;
+
+  const doc = vp.getByTestId('contract-document');
+  await expect(doc).toContainText(vendor.vendor.businessName);
+  await expect(doc).not.toContainText('{{');
+  await expect(vp.getByTestId('missing-count')).toContainText('חסר');
+  // A value typed in the fields bar shows in the text at once.
+  await vp.getByTestId('field-שם הלקוח').fill('דור ושני');
+  await expect(doc).toContainText('דור ושני');
+
+  // The event date is still empty: a warning with "send anyway", then the normal send sheet.
+  await vp.getByTestId('open-send').click();
+  await expect(vp.getByText('שים לב, חסר מידע')).toBeVisible();
+  await expect(vp.getByText(/תאריך האירוע/).last()).toBeVisible();
+  await vp.getByRole('button', { name: 'לשלוח בכל זאת' }).click();
+  await drawSignature(vp);
+  await vp.getByTestId('send-contract').click();
+  await expect.poll(async () => (await ok(await vendor.api.get(`/api/vendors/me/contracts/${contractId}`))).status).toBe('sent');
+
+  const sent = await ok(await vendor.api.get(`/api/vendors/me/contracts/${contractId}`));
+  const pub = await (await vendor.api.get(`/api/contracts/${sent.token}/print`)).text();
+  expect(pub).toContain('דור ושני');
+  // The empty event date prints as a line to fill by hand.
+  expect(pub).toMatch(/תאריך האירוע: <span class="fill"><\/span>/);
+  expect(pub).not.toContain('{{');
+  // Sending opened a booked client card for the typed name.
+  const leads = (await ok(await vendor.api.get('/api/leads'))).items as { clientName: string; status: string }[];
+  expect(leads.find((l) => l.clientName === 'דור ושני')?.status).toBe('booked');
 });
 
 test('contract library: templates, duplicate, unsend and cancel', async () => {

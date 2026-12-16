@@ -78,8 +78,8 @@ function ContractList({ onNew }: { onNew: () => void }) {
             accessibilityRole="button"
             testID={`contract-row-${c.id}`}>
             <View style={{ flex: 1, gap: 3 }}>
-              <Text variant="body" style={{ fontFamily: fonts.bodyMedium }}>
-                {c.clientName}
+              <Text variant="body" color={c.clientName ? colors.ink : colors.inkMuted} style={{ fontFamily: fonts.bodyMedium }}>
+                {c.clientName || 'ללא שם לקוח'}
               </Text>
               <Text variant="caption" color={colors.inkSoft}>
                 {[c.title, c.eventDate ? `אירוע ${formatDay(c.eventDate)}` : null].filter(Boolean).join(' · ')}

@@ -48,7 +48,10 @@ export function VendorCard({
   const grid = variant === "grid";
   const small = compact || grid;
   const price = formatPriceOrAsk(v.priceFromAgorot, v.priceToAgorot);
+  // "מקודם" = a paid plan placed this card higher; it comes first so the label is never cut.
+  // "מומלץ" stays organic (rating and reviews), see vendor-cards.ts.
   const tags = [
+    v.promoted && { label: "מקודם", dark: false },
     v.availability === "available" && { label: "זמין בתאריך שלכם", dark: true },
     v.availability === "booked" && { label: "תפוס בתאריך שלכם", dark: false },
     v.isFeatured && { label: "מומלץ", dark: false },

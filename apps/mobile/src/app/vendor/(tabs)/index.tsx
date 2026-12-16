@@ -1,15 +1,22 @@
 import Feather from '@expo/vector-icons/Feather';
+import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { formatAgorot, LEAD_STATUS_LABELS, type LeadsDTO, type VendorDashboardDTO } from '@soon/shared';
 
+import { ChoiceDialog } from '@/components/crm/ChoiceDialog';
+import { GuideTarget } from '@/components/GuideTarget';
+import { newReceiptHref } from '@/components/crm/receipts';
 import { PressableScale, Reveal, useCountUp } from '@/components/motion';
 import { Screen } from '@/components/Screen';
 import { Sparkline } from '@/components/Sparkline';
 import { Text } from '@/components/Text';
 import { VendorStatusCard } from '@/components/VendorStatusCard';
 import { SectionTitle, type IconName } from '@/components/ui';
+import { api, errorMessage } from '@/lib/api';
+import { notify } from '@/lib/confirm';
 import { formatDateTime, formatDayDots, formatToday, greeting } from '@/lib/dates';
 import { keys, useApiQuery } from '@/lib/query';
 import { useOwnVendor } from '@/lib/vendor-context';
@@ -53,25 +60,27 @@ export default function VendorDashboard() {
       {!approved ? <VendorStatusCard vendor={vendor} /> : null}
 
       {/* Revenue hero */}
-      <Reveal index={1} style={styles.revenue}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text variant="eyebrow" color={colors.goldLight}>
-            הכנסות שנסגרו השנה
-          </Text>
-          <Text color={colors.inverse} style={styles.revenueNum}>
-            {`₪${revenue.toLocaleString('he-IL')}`}
-          </Text>
-          <Text variant="caption" color="rgba(255,255,255,0.7)">
-            {`נגבו ${formatAgorot(s?.collectedAgorot ?? 0)}`}
-          </Text>
-        </View>
-        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <Sparkline values={smooth((s?.viewsSeries ?? []).map((p) => p.views))} width={120} height={52} />
-          <Text variant="caption" color="rgba(255,255,255,0.6)" style={{ fontSize: 10 }}>
-            צפיות · 30 יום
-          </Text>
-        </View>
-      </Reveal>
+      <GuideTarget id="vendor.dashboard">
+        <Reveal index={1} style={styles.revenue}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text variant="eyebrow" color={colors.goldLight}>
+              הכנסות שנסגרו השנה
+            </Text>
+            <Text color={colors.inverse} style={styles.revenueNum}>
+              {`₪${revenue.toLocaleString('he-IL')}`}
+            </Text>
+            <Text variant="caption" color="rgba(255,255,255,0.7)">
+              {`נגבו ${formatAgorot(s?.collectedAgorot ?? 0)}`}
+            </Text>
+          </View>
+          <View style={{ alignItems: 'flex-end', gap: 4 }}>
+            <Sparkline values={smooth((s?.viewsSeries ?? []).map((p) => p.views))} width={120} height={52} />
+            <Text variant="caption" color="rgba(255,255,255,0.6)" style={{ fontSize: 10 }}>
+              צפיות · 30 יום
+            </Text>
+          </View>
+        </Reveal>
+      </GuideTarget>
 
       {/* Stat grid */}
       <Reveal index={2} style={styles.grid}>
@@ -173,7 +182,71 @@ export default function VendorDashboard() {
           </View>
         </>
       ) : null}
+
+      <ReceiptNudge due={s?.receiptDue} />
     </Screen>
+  );
+}
+
+type ReceiptDue = VendorDashboardDTO['receiptDue'][number];
+
+/** Asked at most once per app open (module state survives tab switches, not a reload). */
+let receiptAskedThisOpen = false;
+
+/** "14.6" */
+const dayMonth = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}`;
+
+/**
+ * Three days after an event with no receipt: ask once, oldest event first. "Not now" rests the
+ * question for this client for a week; "never" turns these reminders off (settings → clients).
+ */
+function ReceiptNudge({ due }: { due: ReceiptDue[] | undefined }) {
+  const qc = useQueryClient();
+  const [item, setItem] = useState<ReceiptDue | null>(null);
+
+  useEffect(() => {
+    if (receiptAskedThisOpen || !due?.length) return;
+    receiptAskedThisOpen = true;
+    setItem(due[0]!);
+  }, [due]);
+
+  const close = () => setItem(null);
+
+  async function answer(action: 'later' | 'never') {
+    if (!item) return;
+    close();
+    try {
+      await api(`/api/leads/${item.leadId}/receipt-nudge`, { method: 'POST', json: { action } });
+      void qc.invalidateQueries({ queryKey: keys.dashboard });
+      if (action === 'never') {
+        void qc.invalidateQueries({ queryKey: keys.leads });
+        notify('לא נשאל שוב', 'אפשר להחזיר את התזכורת בהגדרות.', 'info');
+      }
+    } catch (e) {
+      notify('לא הצלחנו לשמור', errorMessage(e), 'error');
+    }
+  }
+
+  return (
+    <ChoiceDialog
+      visible={item != null}
+      icon="file-text"
+      title={item ? `האירוע של ${item.clientName} בתאריך ${dayMonth(item.eventDate)} שולם?` : ''}
+      message="אם כן, בואו נוציא קבלה לפני שתשכחו."
+      choices={[
+        {
+          label: 'הוצאת קבלה',
+          onPress: () => {
+            const leadId = item?.leadId;
+            close();
+            if (leadId) router.push(newReceiptHref({ leadId }));
+          },
+        },
+        { label: 'לא עכשיו', variant: 'outline', onPress: () => void answer('later') },
+        { label: 'אני לא מוציא/ה קבלות מ־SOON, לא להציג שוב', variant: 'ghost', onPress: () => void answer('never') },
+      ]}
+      onClose={close}
+    />
   );
 }
 

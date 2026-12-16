@@ -4,10 +4,19 @@
  */
 import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
 
-import { REGIONS, type DayAvailability, type RegionSlug, type VendorCardDTO, type VendorSearch } from '@soon/shared';
+import {
+  MIN_ABOUT_CHARS,
+  MIN_GALLERY_PHOTOS,
+  OTHER_CATEGORY,
+  REGIONS,
+  type DayAvailability,
+  type RegionSlug,
+  type VendorCardDTO,
+  type VendorSearch,
+} from '@soon/shared';
 
 import { db } from '../db';
-import { category, savedVendor, vendor, vendorFaq, vendorPackage, vendorRegion } from '../db/schema';
+import { category, savedVendor, user, vendor, vendorFaq, vendorMedia, vendorPackage, vendorRegion } from '../db/schema';
 import { ratingSummarySql } from './ratings';
 import { vendorAvailabilityOn, vendorBusyOn } from './availability';
 
@@ -28,8 +37,32 @@ function savedBySql(weddingId: string | null | undefined) {
   )`;
 }
 
+/**
+ * A vendor couples may see anywhere (search, cards, public page, saved lists): approved by the
+ * team, and the owner's account is not suspended (SOON-006).
+ */
+export const vendorListedSql = sql<boolean>`(${vendor.status} = 'approved' and not exists (
+  select 1 from ${user} u where u.id = ${vendor.ownerUserId} and u.banned_at is not null
+))`;
+
+/**
+ * A minimally complete page: enough photos and a real "about" (same bar as the readiness list).
+ * Only complete pages get a badge or a paid boost in search (SOON-022).
+ */
+export const vendorCompleteSql = sql<boolean>`((
+  select count(*) from ${vendorMedia} m where m.vendor_id = ${vendor.id}
+) >= ${MIN_GALLERY_PHOTOS} and length(trim(coalesce(${vendor.about}, ''))) >= ${MIN_ABOUT_CHARS})`;
+
+/** The category line on cards: the vendor's own words when the category is "other". */
+export const vendorCategoryLabelSql = sql<string>`(case when ${vendor.categorySlug} = ${OTHER_CATEGORY}
+  and nullif(trim(${vendor.customCategory}), '') is not null then trim(${vendor.customCategory}) else ${category.labelHe} end)`;
+
+/** "Recommended" is earned: rating 4.5+ from at least 3 couples, or picked by the team. */
+export const RECOMMENDED_MIN_RATING = 4.5;
+export const RECOMMENDED_MIN_REVIEWS = 3;
+
 export type CardQuery = {
-  /** Extra conditions; `vendor.status = 'approved'` is always applied. */
+  /** Extra conditions; `vendorListedSql` (approved, owner not suspended) is always applied. */
   where?: (SQL | undefined)[];
   /** Viewer's wedding, for the `saved` flag. */
   weddingId?: string | null;
@@ -43,6 +76,8 @@ export type CardQuery = {
 export async function queryVendorCards(q: CardQuery): Promise<{ items: VendorCardDTO[]; total: number }> {
   const rating = ratingSummarySql();
   const orderBy = sortClause(q.sort ?? 'relevance', rating.avg);
+  const recommended = sql<boolean>`(${vendorCompleteSql} and (${vendor.isFeatured} or (
+    coalesce(${rating.avg}, 0) >= ${RECOMMENDED_MIN_RATING} and ${rating.count} >= ${RECOMMENDED_MIN_REVIEWS})))`;
 
   const rows = await db
     .select({
@@ -50,13 +85,15 @@ export async function queryVendorCards(q: CardQuery): Promise<{ items: VendorCar
       slug: vendor.slug,
       businessName: vendor.businessName,
       categorySlug: vendor.categorySlug,
-      categoryLabel: category.labelHe,
+      categoryLabel: vendorCategoryLabelSql,
       coverUrl: vendor.coverUrl,
       logoUrl: vendor.logoUrl,
       priceFromAgorot: vendor.priceFromAgorot,
       priceToAgorot: vendor.priceToAgorot,
-      // "Recommended": set by an admin, or an active Premium plan.
-      isFeatured: sql<boolean>`(${vendor.isFeatured} or ${planRankSql} = 2)`,
+      // SOON-022: "מומלץ" is earned (rating or the team's pick), "מקודם" is paid (Premium);
+      // neither shows on a page without photos and an "about".
+      isFeatured: recommended,
+      promoted: sql<boolean>`(${planRankSql} = 2 and ${vendorCompleteSql})`,
       regions: regionsSql,
       saveCount: saveCountSql,
       ratingAvg: rating.avg,
@@ -67,7 +104,7 @@ export async function queryVendorCards(q: CardQuery): Promise<{ items: VendorCar
     })
     .from(vendor)
     .innerJoin(category, eq(category.slug, vendor.categorySlug))
-    .where(and(eq(vendor.status, 'approved'), ...(q.where ?? [])))
+    .where(and(vendorListedSql, ...(q.where ?? [])))
     .orderBy(...orderBy)
     .limit(q.limit ?? 20)
     .offset(q.offset ?? 0);
@@ -93,10 +130,12 @@ function sortClause(sort: VendorSearch['sort'], ratingAvg: SQL): SQL[] {
       return [sql`${ratingAvg} desc nulls last`, sql`${saveCountSql} desc`, asc(vendor.id)];
     case 'relevance':
     default:
-      // Clear ordering policy (spec §17): active Premium, then active Pro, then admin-featured,
-      // then completeness and popularity.
+      // Clear ordering policy (spec §17, SOON-022): complete pages first; among them promoted
+      // (active Premium, labeled "מקודם" on the card), then the team's picks; then a cover photo
+      // and popularity. No paid boost without the label.
       return [
-        sql`${planRankSql} desc`,
+        sql`${vendorCompleteSql} desc`,
+        sql`(${planRankSql} = 2 and ${vendorCompleteSql}) desc`,
         desc(vendor.isFeatured),
         sql`(${vendor.coverUrl} is not null) desc`,
         sql`${saveCountSql} desc`,
@@ -135,7 +174,8 @@ const REGION_LABELS: [string, string][] = REGIONS.map((r) => [r.slug, r.he]);
 const likePattern = (word: string) => `%${word.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 /**
- * One search word against every vendor field couples might type: name, category, about,
+ * One search word against every vendor field couples might type: name, category (and the
+ * vendor's own words for "other"), about,
  * packages (name, description, what's included), FAQ, service regions, cancellation policy.
  */
 function matchesWordSql(word: string): SQL {
@@ -151,6 +191,7 @@ function matchesWordSql(word: string): SQL {
   return sql`(
     ${vendor.businessName} ilike ${like}
     or ${category.labelHe} ilike ${like}
+    or ${vendor.customCategory} ilike ${like}
     or ${vendor.about} ilike ${like}
     or ${vendor.cancellationPolicy} ilike ${like}
     or exists (select 1 from ${vendorPackage} p where p.vendor_id = ${vendor.id}

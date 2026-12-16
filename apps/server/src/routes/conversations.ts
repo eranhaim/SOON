@@ -18,6 +18,7 @@ import { db } from '../db';
 import { category, contract, conversation, lead, message, vendor, vendorPackage, wedding } from '../db/schema';
 import { badRequest, isUuid, notFound } from '../http';
 import { findWeddingForUser, parseBody, requireOwnVendor, requireUser, requireWedding, type SessionUser } from '../session';
+import { vendorCategoryLabelSql, vendorListedSql } from '../services/vendor-cards';
 import { coupleChatUnread } from './couple-social';
 
 type Side = { side: 'vendor'; vendorId: string } | { side: 'couple'; weddingId: string };
@@ -53,7 +54,7 @@ async function listConversations(s: Side, userId: string, where?: ReturnType<typ
       slug: vendor.slug,
       businessName: vendor.businessName,
       logoUrl: vendor.logoUrl,
-      categoryLabel: category.labelHe,
+      categoryLabel: vendorCategoryLabelSql,
       weddingId: wedding.id,
       p1: wedding.partner1Name,
       p2: wedding.partner2Name,
@@ -101,7 +102,7 @@ async function otherSidePhone(side: Side['side'], item: ConversationListItem): P
       (select u.phone from wedding_member wm join "user" u on u.id = wm.user_id
         where wm.wedding_id = ${item.couple.weddingId}::uuid and u.phone is not null
           and exists (select 1 from message m join wedding_member sender on sender.user_id = m.sender_user_id
-            where m.conversation_id = ${item.id}::uuid and sender.wedding_id = wm.wedding_id)
+            where m.conversation_id = ${item.id}::uuid and sender.wedding_id = wm.wedding_id and m.kind is null)
         order by wm.created_at limit 1)
     ) as phone`);
   return rows.rows[0]?.phone ?? null;
@@ -237,7 +238,7 @@ export async function conversationRoutes(app: FastifyInstance) {
     const [v] = await db
       .select({ id: vendor.id, settings: vendor.settings })
       .from(vendor)
-      .where(and(eq(vendor.id, request.params.vendorId), eq(vendor.status, 'approved')));
+      .where(and(eq(vendor.id, request.params.vendorId), vendorListedSql));
     if (!v) return notFound(reply);
     if (body.packageId) {
       const ok = await db.$count(vendorPackage, and(eq(vendorPackage.id, body.packageId), eq(vendorPackage.vendorId, v.id)));
@@ -330,6 +331,7 @@ export async function conversationRoutes(app: FastifyInstance) {
         attachmentUrl: m.attachmentUrl,
         createdAt: m.createdAt.toISOString(),
         mine: m.senderUserId === user.id,
+        system: m.kind === 'system',
         contract: k?.id ? k : null,
       })),
       otherReadAt: (s.side === 'vendor' ? c?.weddingReadAt : c?.vendorReadAt)?.toISOString() ?? null,

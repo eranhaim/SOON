@@ -20,8 +20,9 @@ export type TemplatesResponse = { items: ContractTemplateDTO[]; starters: { name
 type Source = { kind: 'template'; id: string } | { kind: 'starter'; index: number } | { kind: 'blank' };
 
 /**
- * New contract: pick the client (from the client list, or a name for someone outside it) and a
- * template. The server fills names, date, package, price and payments from the client card.
+ * New contract: pick the client (from the client list, a name for someone outside it, or no
+ * client yet) and a template. The server fills names, date, package, price and payments from the
+ * client card; anything missing is filled in the contract itself.
  */
 export function NewContractSheet({
   visible,
@@ -54,7 +55,10 @@ export function NewContractSheet({
   const mine = templates.data?.items ?? [];
   const starters = templates.data?.starters ?? [];
   const chosenSource: Source = source ?? (mine[0] ? { kind: 'template', id: mine[0].id } : { kind: 'starter', index: 0 });
-  const clientOk = Boolean(leadId) || (outside && clientName.trim().length > 1);
+  // No clients yet (or the list failed): go straight to a typed name, which may stay empty.
+  const noLeads = !fixedLead && (leads.isError || (leads.data != null && leads.data.items.length === 0));
+  const manual = outside || noLeads;
+  const clientOk = Boolean(leadId) || manual;
 
   async function submit() {
     setError(undefined);
@@ -63,7 +67,7 @@ export function NewContractSheet({
         path: '/api/vendors/me/contracts',
         json: {
           leadId: leadId ?? undefined,
-          clientName: outside ? clientName.trim() : undefined,
+          clientName: manual && clientName.trim() ? clientName.trim() : undefined,
           templateId: chosenSource.kind === 'template' ? chosenSource.id : undefined,
           starter: chosenSource.kind === 'starter' ? chosenSource.index : undefined,
         },
@@ -84,11 +88,11 @@ export function NewContractSheet({
       onClose={onClose}
       eyebrow="חוזה חדש"
       title="למי ועל בסיס מה?"
-      footer={<Button label="יצירת טיוטה" icon="file-plus" loading={create.isPending} disabled={!clientOk} onPress={() => void submit()} testID="create-contract" />}>
+      footer={<Button label="יצירת החוזה" icon="file-plus" loading={create.isPending} disabled={!clientOk} onPress={() => void submit()} testID="create-contract" />}>
       {!fixedLead ? (
         <View style={{ gap: space.sm }}>
           <Text variant="label">הלקוח</Text>
-          {!outside ? (
+          {!manual ? (
             <>
               <TextField label="חיפוש לקוח" value={query} onChangeText={setQuery} placeholder="שם הלקוח" />
               {leadList.map((l) => (
@@ -107,18 +111,26 @@ export function NewContractSheet({
               ) : null}
             </>
           ) : (
-            <TextField label="שם הלקוח" value={clientName} onChangeText={setClientName} placeholder="למשל: נועה ואיתי כהן" />
+            <View style={{ gap: 4 }}>
+              <TextField label="שם הלקוח (לא חובה)" value={clientName} onChangeText={setClientName} placeholder="למשל: נועה ואיתי כהן" testID="new-contract-client" />
+              <Text variant="caption" color={colors.inkSoft}>
+                אפשר להשאיר ריק ולמלא את הפרטים בחוזה.
+              </Text>
+            </View>
           )}
-          <Pressable
-            onPress={() => {
-              setOutside(!outside);
-              setLeadId(null);
-            }}
-            accessibilityRole="button">
-            <Text variant="bodySmall" color={colors.accent} style={{ fontFamily: fonts.bodyMedium }}>
-              {outside ? 'בחירה מרשימת הלקוחות' : 'לקוח שלא ברשימה'}
-            </Text>
-          </Pressable>
+          {noLeads ? null : (
+            <Pressable
+              onPress={() => {
+                setOutside(!outside);
+                setLeadId(null);
+              }}
+              accessibilityRole="button"
+              testID="toggle-manual-client">
+              <Text variant="bodySmall" color={colors.accent} style={{ fontFamily: fonts.bodyMedium }}>
+                {outside ? 'בחירה מרשימת הלקוחות' : 'לקוח שלא ברשימה, או ללא לקוח כרגע'}
+              </Text>
+            </Pressable>
+          )}
         </View>
       ) : null}
 

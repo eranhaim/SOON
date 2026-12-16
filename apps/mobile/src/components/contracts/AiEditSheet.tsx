@@ -2,7 +2,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import type { AiEditProposal } from '@soon/shared';
+import { renumberDocument, sanitizeDocument, type AiEditProposal } from '@soon/shared';
 
 import { api, errorMessage } from '@/lib/api';
 import { colors, fonts, radius, space } from '@/theme/tokens';
@@ -12,14 +12,31 @@ import { Sheet } from '../Sheet';
 import { Text } from '../Text';
 import { TextField } from '../TextField';
 import { Chip, ChipGroup } from '../ui';
+import { RichText } from './DocumentView';
 
 const IDEAS = ['שנו את המקדמה ל-30%', 'הוסיפו סעיף על שעות נוספות: 500 ₪ לשעה', 'קצרו את סעיף הביטול', 'הוסיפו סעיף זכויות צילום'];
+
+/** A changed piece as the vendor reads it: no heading marks, fields as values or names. */
+const plain = (t: string) => sanitizeDocument(t).replace(/^#+\s*/gm, '');
 
 /**
  * "Tell the AI what to change": the vendor writes in plain words, the AI returns exact edits,
  * and the vendor sees every change before accepting it. Nothing changes without "accept".
  */
-export function AiEditSheet({ body, visible, onClose, onAccept }: { body: string; visible: boolean; onClose: () => void; onAccept: (body: string) => void }) {
+export function AiEditSheet({
+  body,
+  values,
+  visible,
+  onClose,
+  onAccept,
+}: {
+  body: string;
+  /** The contract's field values, to show changes as the client will read them. */
+  values?: Record<string, string>;
+  visible: boolean;
+  onClose: () => void;
+  onAccept: (body: string) => void;
+}) {
   const [instruction, setInstruction] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -59,7 +76,7 @@ export function AiEditSheet({ body, visible, onClose, onAccept }: { body: string
                 icon="check"
                 style={{ flex: 1 }}
                 onPress={() => {
-                  onAccept(proposal.body);
+                  onAccept(renumberDocument(sanitizeDocument(proposal.body)));
                   setInstruction('');
                   close();
                 }}
@@ -81,11 +98,13 @@ export function AiEditSheet({ body, visible, onClose, onAccept }: { body: string
                   {c.note}
                 </Text>
               ) : null}
-              <Text variant="bodySmall" style={styles.before}>
-                {c.before}
-              </Text>
+              {c.before ? (
+                <Text variant="bodySmall" style={styles.before}>
+                  <RichText text={plain(c.before)} values={values} />
+                </Text>
+              ) : null}
               <Text variant="bodySmall" style={styles.after}>
-                {c.after || '(נמחק)'}
+                {c.after ? <RichText text={plain(c.after)} values={values} /> : '(נמחק)'}
               </Text>
             </View>
           ))}

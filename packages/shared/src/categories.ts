@@ -34,3 +34,25 @@ export type VendorCategorySlug = (typeof VENDOR_CATEGORIES)[number]['slug'];
 
 /** The category that unlocks producer tools (spec §14). */
 export const PRODUCER_CATEGORY: VendorCategorySlug = 'production';
+
+/**
+ * "אחר": a business whose field is not in the list picks this and writes the field in its own
+ * words (vendor.customCategory, shown to couples instead of "אחר"). It is a vendor-only choice:
+ * couples' wedding lists and search chips keep using VENDOR_CATEGORIES.
+ */
+export const OTHER_CATEGORY = 'other';
+export const OTHER_CATEGORY_LABEL = 'אחר';
+
+/** What a vendor can pick for the business: every category, then "אחר". Seeds the categories table. */
+export const VENDOR_BUSINESS_CATEGORIES = [...VENDOR_CATEGORIES, { slug: OTHER_CATEGORY, he: OTHER_CATEGORY_LABEL }] as const;
+export type VendorBusinessCategorySlug = (typeof VENDOR_BUSINESS_CATEGORIES)[number]['slug'];
+
+/** Length limits of the vendor's own words for the field ("מה התחום שלכם?"). */
+export const CUSTOM_CATEGORY_MIN = 2;
+export const CUSTOM_CATEGORY_MAX = 40;
+
+/** The field couples see: the vendor's own words when the category is "אחר", else the category name. */
+export function vendorCategoryLabel(slug: string, label: string, customCategory: string | null | undefined): string {
+  const own = customCategory?.trim();
+  return slug === OTHER_CATEGORY && own ? own : label;
+}

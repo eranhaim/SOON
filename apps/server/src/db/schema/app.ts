@@ -41,6 +41,7 @@ import {
   LEAD_SOURCES,
   LEAD_STATUSES,
   MEDIA_KINDS,
+  REVIEW_CONTEXTS,
   REVIEW_STATUSES,
   RSVP_STATUSES,
   VENDOR_STATUSES,
@@ -168,6 +169,8 @@ export const vendor = pgTable(
     categorySlug: text('category_slug')
       .notNull()
       .references(() => category.slug),
+    /** The vendor's own words for the field when the category is 'other' (or to refine it). */
+    customCategory: text('custom_category'),
     /** No DB default on purpose: the app always sets it ('draft' on creation). */
     status: vendorStatusEnum('status').notNull(),
     /** Reason for rejection / suspension, shown to the vendor. */
@@ -291,6 +294,9 @@ export const lead = pgTable(
     clientName: text('client_name'),
     clientPhone: text('client_phone'),
     clientEmail: text('client_email'),
+    /** Optional details for receipts / contracts: address and Israeli ID (ת"ז) or company number. */
+    clientAddress: text('client_address'),
+    clientIdNumber: text('client_id_number'),
     eventDate: date('event_date'),
     location: text('location'),
     status: leadStatusEnum('status').notNull().default('new'),
@@ -304,6 +310,8 @@ export const lead = pgTable(
     nextActionAt: timestamp('next_action_at', { withTimezone: true }),
     /** First time the lead reached "booked" (weekly deal statistics). */
     bookedAt: timestamp('booked_at', { withTimezone: true }),
+    /** The vendor answered "not now" / "never" to the after-event "issue a receipt?" nudge. */
+    receiptNudgeDismissedAt: timestamp('receipt_nudge_dismissed_at', { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -341,7 +349,8 @@ export const availabilityEntry = pgTable(
     index('availability_wedding_idx').on(t.weddingId, t.startsAt),
     check('availability_deposit_ck', sql`${t.depositAgorot} IS NULL OR ${t.depositAgorot} >= 0`),
     check('availability_range_ck', sql`${t.startsAt} < ${t.endsAt}`),
-    // + EXCLUDE constraint (no overlapping 'booked' entries per vendor) in custom migration.
+    // Booked entries may overlap (the 0001 EXCLUDE constraint was dropped in 0016): the app only
+    // warns the vendor. Couple-booked match calls are guarded by an advisory lock instead.
   ],
 );
 
@@ -384,6 +393,8 @@ export const message = pgTable(
     attachmentUrl: text('attachment_url'),
     /** A contract sent / signed in this thread (shown as a card). */
     contractId: uuid('contract_id').references(() => contract.id, { onDelete: 'set null' }),
+    /** null = a normal message; 'system' = an automatic notice (e.g. the wedding date changed). */
+    kind: text('kind'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     readAt: timestamp('read_at', { withTimezone: true }),
   },
@@ -481,6 +492,8 @@ export const vendorExpense = pgTable(
     category: text('category').notNull().default('other'),
     receiptUrl: text('receipt_url'),
     note: text('note'),
+    /** Sent to the vendor's accountant (null = not sent yet / mail not configured). */
+    emailedAt: timestamp('emailed_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('vendor_expense_vendor_idx').on(t.vendorId, t.spentOn)],
@@ -505,9 +518,20 @@ export const clientDocument = pgTable(
     clientName: text('client_name').notNull(),
     clientPhone: text('client_phone'),
     clientEmail: text('client_email'),
+    clientAddress: text('client_address'),
+    clientIdNumber: text('client_id_number'),
     description: text('description').notNull(),
     amountAgorot: integer('amount_agorot').notNull(),
     paymentMethod: text('payment_method'),
+    /** The client payment this document reports (receipt for a deposit...). */
+    leadPaymentId: uuid('lead_payment_id').references(() => leadPayment.id, { onDelete: 'set null' }),
+    /** Issued documents are never deleted: a mistake is cancelled (number kept, marked cancelled). */
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelReason: text('cancel_reason'),
+    /** Sent by email to the vendor / accountant (null = not sent yet / mail not configured). */
+    emailedAt: timestamp('emailed_at', { withTimezone: true }),
+    /** The business details as printed when issued (later profile edits don't change it). Null on older rows. */
+    issuer: jsonb('issuer').$type<{ businessName: string; taxId: string | null; address: string | null; phone: string | null; email: string | null }>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -552,6 +576,8 @@ export const contract = pgTable(
     clientEmail: text('client_email'),
     eventDate: date('event_date'),
     body: text('body').notNull(),
+    /** The vendor's values for the {{fields}} in the body ("" = leave empty); fixed when sent. */
+    fields: jsonb('fields').$type<Record<string, string>>().notNull().default({}),
     status: contractStatusEnum('status').notNull().default('draft'),
     /** Secret token of the signing link; set while sent or signed. */
     shareToken: text('share_token').unique(),
@@ -613,6 +639,8 @@ export const leadPayment = pgTable(
     amountAgorot: integer('amount_agorot').notNull(),
     dueDate: date('due_date'),
     paidAt: timestamp('paid_at', { withTimezone: true }),
+    /** PAYMENT_METHODS key (bit, paybox, cash, transfer, credit, check); null = not said. */
+    method: text('method'),
     note: text('note'),
     ...timestamps,
   },
@@ -765,6 +793,11 @@ export const review = pgTable(
     body: text('body').notNull(),
     /** A booked/completed lead between this wedding and vendor existed when it was written. */
     verified: boolean('verified').notNull().default(false),
+    /**
+     * How the couple knows the vendor, set when the review is written (SOON-005):
+     * 'worked' booked together, 'contact' the vendor answered them, 'no_reply' wrote and got no answer.
+     */
+    context: text('context', { enum: REVIEW_CONTEXTS }).notNull().default('contact'),
     status: reviewStatusEnum('status').notNull().default('published'),
     vendorReply: text('vendor_reply'),
     vendorRepliedAt: timestamp('vendor_replied_at', { withTimezone: true }),
@@ -1009,4 +1042,16 @@ export const vendorGoogleCalendar = pgTable('vendor_google_calendar', {
   googleEmail: text('google_email'),
   connectedAt: timestamp('connected_at', { withTimezone: true }).notNull().defaultNow(),
   lastError: text('last_error'),
+});
+
+/** In-app guides (tours) per user, so a tour seen on one device is not shown again on another. */
+export const userGuide = pgTable('user_guide', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  /** The user turned all tours off. */
+  off: boolean('off').notNull().default(false),
+  /** Guide keys already seen. */
+  seen: text('seen').array().notNull().default(sql`'{}'::text[]`),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

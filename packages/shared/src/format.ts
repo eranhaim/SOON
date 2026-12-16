@@ -1,4 +1,4 @@
-import { VENDOR_CATEGORIES } from './categories';
+import { VENDOR_BUSINESS_CATEGORIES } from './categories';
 import { REGIONS } from './regions';
 
 const ils = new Intl.NumberFormat('he-IL', { style: 'currency', currency: 'ILS', maximumFractionDigits: 0 });
@@ -44,7 +44,7 @@ export function formatPriceOrAsk(from: number | null | undefined, to: number | n
 }
 
 export function categoryLabel(slug: string): string {
-  return VENDOR_CATEGORIES.find((c) => c.slug === slug)?.he ?? slug;
+  return VENDOR_BUSINESS_CATEGORIES.find((c) => c.slug === slug)?.he ?? slug;
 }
 
 const dayShortHe = new Intl.DateTimeFormat('he-IL', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });

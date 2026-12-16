@@ -34,6 +34,7 @@ export type VendorPublicDTO = {
   slug: string;
   businessName: string;
   categorySlug: string;
+  /** The field couples see: the vendor's own words when the category is "other". */
   categoryLabel: string;
   about: string | null;
   websiteUrl: string | null;
@@ -56,6 +57,8 @@ export type VendorPublicDTO = {
 export type VendorOwnerDTO = VendorPublicDTO & {
   /** First name of the person behind the business (greeting). */
   contactFirstName: string | null;
+  /** The field in the vendor's own words (category "other"). */
+  customCategory: string | null;
   /** Chosen plan and until when it is active (trial or paid). */
   plan: import('./business').PlanKey;
   planActiveUntil: string | null;
@@ -137,7 +140,13 @@ export type VendorCardDTO = {
   logoUrl: string | null;
   priceFromAgorot: number | null;
   priceToAgorot: number | null;
+  /**
+   * "מומלץ" — earned, never bought: a complete page with a high rating from several couples
+   * (or picked by the SOON team). See services/vendor-cards.ts.
+   */
   isFeatured: boolean;
+  /** "מקודם" — a paid plan (Premium) that lifts a complete page in search. Labeled as paid promotion. */
+  promoted: boolean;
   ratingAvg: number | null;
   reviewCount: number;
   saveCount: number;
@@ -261,6 +270,8 @@ export type MessageDTO = {
   attachmentUrl: string | null;
   createdAt: string;
   mine: boolean;
+  /** An automatic notice (e.g. the couple changed the wedding date), shown centered, not as a bubble. */
+  system: boolean;
   /** A contract card (sent for signature / signed). token is null when the vendor took it back. */
   contract: { id: string; token: string | null; title: string; status: 'draft' | 'sent' | 'signed' | 'cancelled' } | null;
 };
@@ -291,6 +302,10 @@ export type LeadPaymentDTO = {
   dueDate: string | null;
   paidAt: string | null;
   note: string | null;
+  /** How the client paid (bit, cash…); null when not recorded. */
+  method: import('./business').PaymentMethod | null;
+  /** The receipt issued for this payment (not cancelled), if any. */
+  receipt: { id: string; number: number } | null;
 };
 
 export type CalendarEntryDTO = {
@@ -343,10 +358,19 @@ export type MyReviewDTO = {
 } | null;
 
 /**
- * GET /api/vendors/:id/my-review. `canReview` is false until the couple has contacted the vendor
- * (message thread, match call, or the vendor has them as a client); PUT then answers 403 `not_eligible`.
+ * GET /api/vendors/:id/my-review. A couple may review a vendor once they worked together or the
+ * vendor answered them (`context` 'worked' / 'contact'), or when they wrote to the vendor at least
+ * REVIEW_NO_REPLY_DAYS ago and got no answer ('no_reply'). Otherwise `canReview` is false and
+ * `reason` says why: 'wait' (wrote recently; `eligibleAt` is when the review opens) or 'no_contact'.
+ * PUT then answers 403 `not_eligible` with the same Hebrew explanation.
  */
-export type MyReviewResponse = { review: MyReviewDTO; canReview: boolean };
+export type MyReviewResponse = {
+  review: MyReviewDTO;
+  canReview: boolean;
+  context: import('./business').ReviewContext | null;
+  reason: 'no_contact' | 'wait' | null;
+  eligibleAt: string | null;
+};
 
 export type CommunityCoupleDTO = {
   weddingId: string;
@@ -397,12 +421,20 @@ export type LeadListItem = {
   paidAgorot: number;
   /** Earliest unpaid payment that has a due date. */
   nextPayment: { title: string; amountAgorot: number; dueDate: string } | null;
+  /**
+   * Booked (or completed) client with an event date and no receipt yet (cancelled ones don't
+   * count). Always false when the vendor turned receipt reminders off.
+   */
+  needsReceipt: boolean;
   updatedAt: string;
 };
 
 export type LeadDetailDTO = LeadListItem & {
   clientPhone: string | null;
   clientEmail: string | null;
+  clientAddress: string | null;
+  /** ת"ז / ח"פ, for receipts. */
+  clientIdNumber: string | null;
   notes: string | null;
   packageName: string | null;
   weddingId: string | null;
@@ -422,7 +454,12 @@ export type LeadDetailDTO = LeadListItem & {
   createdAt: string;
 };
 
-export type LeadsDTO = { items: LeadListItem[]; counts: Partial<Record<import('./enums').LeadStatus, number>> };
+export type LeadsDTO = {
+  items: LeadListItem[];
+  counts: Partial<Record<import('./enums').LeadStatus, number>>;
+  /** Issued documents, for the "my documents" tile (cancelled ones not counted). */
+  docCounts: { receipts: number; contracts: number };
+};
 
 export type VendorDashboardDTO = {
   newLeads: number;
@@ -440,6 +477,11 @@ export type VendorDashboardDTO = {
   upcoming: CalendarEntryDTO[];
   followUps: LeadListItem[];
   viewsSeries: { day: string; views: number }[];
+  /**
+   * Booked clients whose event was 3+ days ago and who have no receipt yet, oldest first
+   * (empty when the vendor turned the reminder off).
+   */
+  receiptDue: { leadId: string; clientName: string; eventDate: string }[];
 };
 
 // ---------- inspiration boards (spec §6) ----------

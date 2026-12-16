@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import { Button } from '@/components/Button';
 import { Loading, Screen } from '@/components/Screen';
+import { accountSuspension, SuspendedScreen } from '@/components/SuspendedScreen';
 import { Text } from '@/components/Text';
 import { homeForRole, useSessionUser } from '@/lib/session';
 import { useVendor, VendorProvider } from '@/lib/vendor-context';
@@ -10,9 +11,11 @@ import { colors } from '@/theme/tokens';
 
 /** Vendor area: signed-in vendors (and admins) only. */
 export default function VendorLayout() {
-  const { session, role, isPending } = useSessionUser();
+  const { session, user, role, isPending } = useSessionUser();
   if (isPending) return <Loading />;
   if (!session) return <Redirect href="/choose-role" />;
+  const suspended = accountSuspension(user);
+  if (suspended) return <SuspendedScreen reason={suspended.reason} />;
   if (role !== 'vendor' && role !== 'admin') return <Redirect href={homeForRole(role)} />;
 
   return (

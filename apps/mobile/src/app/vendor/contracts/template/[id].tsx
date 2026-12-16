@@ -5,16 +5,14 @@ import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import type { ContractTemplateDTO } from '@soon/shared';
+import { renumberDocument, sanitizeDocument, type ContractTemplateDTO } from '@soon/shared';
 
 import { Button } from '@/components/Button';
 import { AiEditSheet } from '@/components/contracts/AiEditSheet';
-import { BodyEditor } from '@/components/contracts/BodyEditor';
-import { DocumentView } from '@/components/contracts/DocumentView';
+import { DocEditor } from '@/components/contracts/DocEditor';
 import { NewContractSheet } from '@/components/contracts/NewContractSheet';
 import { LegalNote } from '@/components/contracts/StatusPill';
 import { Loading, Screen } from '@/components/Screen';
-import { Segmented } from '@/components/Segmented';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
 import { api, errorMessage } from '@/lib/api';
@@ -48,7 +46,6 @@ export default function TemplateScreen() {
   const qc = useQueryClient();
   const [name, setName] = useState('');
   const [body, setBody] = useState('');
-  const [view, setView] = useState<'edit' | 'preview'>('edit');
   const [describe, setDescribe] = useState('');
   const [notes, setNotes] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -81,10 +78,9 @@ export default function TemplateScreen() {
 
   const apply = (w: Written) => {
     setName((n) => n.trim() || w.name);
-    setBody(w.body);
+    setBody(renumberDocument(sanitizeDocument(w.body)));
     setNotes(w.notes);
     setPanel(null);
-    setView('preview');
   };
 
   const draft = () =>
@@ -106,18 +102,36 @@ export default function TemplateScreen() {
       'הקובץ לא נקרא',
     ).catch(() => undefined);
 
-  const save = () =>
-    run('save', async () => {
-      if (!name.trim()) throw new Error('name');
-      const json = { name: name.trim(), body };
-      const t = isNew
-        ? await api<ContractTemplateDTO>('/api/vendors/me/contract-templates', { method: 'POST', json })
-        : await api<ContractTemplateDTO>(`/api/vendors/me/contract-templates/${id}`, { method: 'PUT', json });
-      qc.setQueryData(keys.contractTemplate(t.id), t);
-      await qc.invalidateQueries({ queryKey: keys.contractTemplates, exact: true });
-      notify('התבנית נשמרה', undefined, 'success');
-      if (isNew) router.replace(`/vendor/contracts/template/${t.id}` as Href);
-    }, name.trim() ? 'התבנית לא נשמרה' : 'תנו שם לתבנית');
+  /** Saves; true when the template is stored. */
+  async function save(quiet = false): Promise<boolean> {
+    if (!name.trim()) {
+      notify('חסר שם לתבנית', 'תנו לתבנית שם לפני השמירה.', 'error');
+      return false;
+    }
+    let ok = false;
+    await run(
+      'save',
+      async () => {
+        const json = { name: name.trim(), body };
+        const t = isNew
+          ? await api<ContractTemplateDTO>('/api/vendors/me/contract-templates', { method: 'POST', json })
+          : await api<ContractTemplateDTO>(`/api/vendors/me/contract-templates/${id}`, { method: 'PUT', json });
+        qc.setQueryData(keys.contractTemplate(t.id), t);
+        await qc.invalidateQueries({ queryKey: keys.contractTemplates, exact: true });
+        if (!quiet) notify('התבנית נשמרה', undefined, 'success');
+        if (isNew) router.replace(`/vendor/contracts/template/${t.id}` as Href);
+        ok = true;
+      },
+      'התבנית לא נשמרה',
+    );
+    return ok;
+  }
+
+  /** A contract from this template: unsaved changes are saved first. */
+  async function startContract() {
+    if (dirty && !(await save(true))) return;
+    setUsing(true);
+  }
 
   const duplicate = () =>
     run('dup', async () => {
@@ -178,21 +192,21 @@ export default function TemplateScreen() {
         </View>
       ) : null}
 
+      {body.trim() ? (
+        <View style={styles.row}>
+          <Button label="עריכה עם AI" icon="zap" variant="soft" size="sm" onPress={() => setAi(true)} testID="ai-edit" />
+        </View>
+      ) : null}
       <TextField label="שם התבנית" value={name} onChangeText={setName} placeholder="למשל: הסכם צילום חתונה" testID="template-name" />
-      <Segmented
-        options={[
-          { key: 'edit', label: 'עריכה' },
-          { key: 'preview', label: 'תצוגה' },
-        ]}
-        value={view}
-        onChange={setView}
-      />
-      {view === 'edit' ? <BodyEditor value={body} onChange={setBody} /> : <DocumentView body={body} />}
-
-      <View style={styles.row}>
-        <Button label="שמירה" icon="save" style={{ flex: 1 }} loading={busy === 'save'} disabled={!dirty} onPress={() => void save()} testID="save-template" />
-        <Button label="שינוי עם AI" icon="zap" variant="soft" style={{ flex: 1 }} disabled={!body.trim()} onPress={() => setAi(true)} />
+      <View style={{ gap: 2 }}>
+        <Text variant="h3">נוסח התבנית</Text>
+        <Text variant="caption" color={colors.inkSoft}>
+          לוחצים על כותרת או פסקה כדי לערוך אותה. השדות הצבועים מתמלאים לבד בכל חוזה.
+        </Text>
       </View>
+      <DocEditor body={body} onChange={setBody} testID="template-document" />
+
+      <Button label="שמירת התבנית" icon="save" loading={busy === 'save'} disabled={!dirty} onPress={() => void save()} testID="save-template" />
       {!panel && isNew && !body.trim() ? (
         <View style={styles.row}>
           <Button label="כתיבה עם AI" icon="zap" variant="outline" size="sm" style={{ flex: 1 }} onPress={() => setPanel('ai')} />
@@ -201,7 +215,7 @@ export default function TemplateScreen() {
       ) : null}
       {!isNew ? (
         <View style={styles.row}>
-          <Button label="חוזה ללקוח מהתבנית" icon="file-plus" variant="outline" size="sm" style={{ flex: 1 }} disabled={dirty} onPress={() => setUsing(true)} />
+          <Button label="חוזה ללקוח מהתבנית" icon="file-plus" variant="outline" size="sm" style={{ flex: 1 }} loading={busy === 'save'} onPress={() => void startContract()} />
           <Button label="שכפול" icon="copy" variant="ghost" size="sm" onPress={() => void duplicate()} />
           <Button label="מחיקה" icon="trash-2" variant="ghost" size="sm" onPress={() => void remove()} />
         </View>
@@ -209,12 +223,12 @@ export default function TemplateScreen() {
       <View style={styles.tip}>
         <Feather name="info" size={14} color={colors.inkSoft} />
         <Text variant="caption" color={colors.inkSoft} style={{ flex: 1 }}>
-          שדות כמו {'{{שם הלקוח}}'} ו-{'{{תאריך האירוע}}'} מתמלאים לבד מכרטיס הלקוח כשיוצרים ממנה חוזה.
+          שדות כמו &apos;שם הלקוח&apos; ו&apos;תאריך האירוע&apos; מתמלאים לבד מכרטיס הלקוח. מוסיפים שדה דרך &apos;שדה&apos; בעריכת קטע.
         </Text>
       </View>
       <LegalNote />
 
-      {ai ? <AiEditSheet body={body} visible onClose={() => setAi(false)} onAccept={setBody} /> : null}
+      {ai ? <AiEditSheet body={body} visible onClose={() => setAi(false)} onAccept={(b) => setBody(renumberDocument(sanitizeDocument(b)))} /> : null}
       {using ? <NewContractSheet visible templateId={id} onClose={() => setUsing(false)} /> : null}
     </Screen>
   );

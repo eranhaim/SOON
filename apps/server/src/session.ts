@@ -18,18 +18,26 @@ export type SessionUser = {
   bannedAt?: Date | string | null;
 };
 
+async function sessionUser(request: FastifyRequest): Promise<SessionUser | null> {
+  const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+  return (session?.user as SessionUser | undefined) ?? null;
+}
+
 /** Returns the signed-in user, or null (no reply sent). Banned users count as signed out. */
 export async function getUser(request: FastifyRequest): Promise<SessionUser | null> {
-  const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
-  const user = (session?.user as SessionUser | undefined) ?? null;
+  const user = await sessionUser(request);
   return user && !user.bannedAt ? user : null;
 }
 
-/** Returns the signed-in user, or sends 401 and returns null. */
+/** Returns the signed-in user, or sends 401 (403 for a blocked account) and returns null. */
 export async function requireUser(request: FastifyRequest, reply: FastifyReply) {
-  const user = await getUser(request);
+  const user = await sessionUser(request);
   if (!user) {
     await reply.status(401).send({ error: 'Not signed in' });
+    return null;
+  }
+  if (user.bannedAt) {
+    await reply.status(403).send({ error: 'החשבון הושעה', code: 'account_suspended' });
     return null;
   }
   return user;

@@ -26,6 +26,7 @@ import { coupleHomeRoutes } from './routes/couple-home';
 import { crmRoutes } from './routes/crm';
 import { demoRoutes } from './routes/demo';
 import { exploreRoutes } from './routes/explore';
+import { guideRoutes } from './routes/guides';
 import { meRoutes } from './routes/me';
 import { planningRoutes } from './routes/planning';
 import { uploadRoutes } from './routes/uploads';
@@ -96,6 +97,7 @@ export async function buildApp() {
   }
 
   await app.register(meRoutes);
+  await app.register(guideRoutes);
   await app.register(uploadRoutes);
   await app.register(vendorRoutes);
   await app.register(adminRoutes);

@@ -2,7 +2,7 @@
  * Match calls (שיחות התאמה): a couple books a short call in the vendor's free call hours,
  * or asks the vendor to call them back. Both open the couple–vendor thread and the lead.
  */
-import { and, eq, gt, inArray, lt } from 'drizzle-orm';
+import { and, eq, gt, inArray, lt, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 
 import {
@@ -19,7 +19,8 @@ import {
 
 import { db } from '../db';
 import { availabilityEntry, conversation, lead, user, vendor } from '../db/schema';
-import { badRequest, conflict, isExclusionViolation, isUuid, notFound } from '../http';
+import { badRequest, conflict, isUuid, notFound } from '../http';
+import { vendorListedSql } from '../services/vendor-cards';
 import { parseBody, requireWedding } from '../session';
 import { openThread, postMessage } from './conversations';
 import { syncCalendarEntry } from './google-calendar';
@@ -105,7 +106,7 @@ async function approvedVendor(id: string) {
   const [v] = await db
     .select({ id: vendor.id, settings: vendor.settings, businessName: vendor.businessName })
     .from(vendor)
-    .where(and(eq(vendor.id, id), eq(vendor.status, 'approved')));
+    .where(and(eq(vendor.id, id), vendorListedSql));
   return v ?? null;
 }
 
@@ -136,23 +137,42 @@ export async function matchCallRoutes(app: FastifyInstance) {
     const w = ctx.wedding;
     const conversationId = await openThread(v, w, { eventDate: w.weddingDate });
     const [c] = await db.select({ leadId: conversation.leadId }).from(conversation).where(eq(conversation.id, conversationId));
-    try {
-      const [created] = await db.insert(availabilityEntry).values({
-        vendorId: v.id,
-        status: 'booked',
-        kind: 'call',
-        startsAt: start,
-        endsAt: new Date(start.getTime() + cfg.slotMinutes * 60_000),
-        title: `שיחת התאמה · ${w.partner1Name} ו${w.partner2Name}`,
-        note: b.note ?? null,
-        leadId: c?.leadId ?? null,
-        weddingId: w.id,
-      }).returning({ id: availabilityEntry.id });
-      void syncCalendarEntry(v.id, created!.id, request.log);
-    } catch (err) {
-      if (isExclusionViolation(err)) return conflict(reply, 'השעה הזו כבר לא פנויה. בחרו שעה אחרת.');
-      throw err;
-    }
+    // The vendor's own entries may overlap, so two couples racing for one slot are serialized per
+    // vendor: under the lock, re-check that nothing overlaps the slot, then insert.
+    const end = new Date(start.getTime() + cfg.slotMinutes * 60_000);
+    const created = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`match-call:${v.id}`}))`);
+      const [clash] = await tx
+        .select({ id: availabilityEntry.id })
+        .from(availabilityEntry)
+        .where(
+          and(
+            eq(availabilityEntry.vendorId, v.id),
+            inArray(availabilityEntry.status, ['booked', 'pending', 'unavailable']),
+            lt(availabilityEntry.startsAt, end),
+            gt(availabilityEntry.endsAt, start),
+          ),
+        )
+        .limit(1);
+      if (clash) return null;
+      const [row] = await tx
+        .insert(availabilityEntry)
+        .values({
+          vendorId: v.id,
+          status: 'booked',
+          kind: 'call',
+          startsAt: start,
+          endsAt: end,
+          title: `שיחת התאמה · ${w.partner1Name} ו${w.partner2Name}`,
+          note: b.note ?? null,
+          leadId: c?.leadId ?? null,
+          weddingId: w.id,
+        })
+        .returning({ id: availabilityEntry.id });
+      return row ?? null;
+    });
+    if (!created) return conflict(reply, 'השעה הזו כבר לא פנויה. בחרו שעה אחרת.');
+    void syncCalendarEntry(v.id, created.id, request.log);
     const when = `${formatDayShortHe(date)} בשעה ${timeHe(b.startsAt)}`;
     await postMessage(conversationId, ctx.user.id, `קבענו שיחת התאמה: ${when}${b.note ? `\n\n${b.note}` : ''}`, 'couple');
     return reply.status(201).send({ conversationId, when });

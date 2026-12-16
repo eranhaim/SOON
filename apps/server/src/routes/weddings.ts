@@ -16,6 +16,7 @@ import { badRequest, conflict, isUniqueViolation } from '../http';
 import { findWeddingForUser, parseBody, requireCoupleUser, requireWedding, type WeddingRow } from '../session';
 import { syncChecklist } from '../services/checklist';
 import { ensureHandle, freeHandle } from '../services/handles';
+import { applyWeddingDateChange, lockWeddingDate } from '../services/wedding-date';
 import { storage } from '../storage';
 import { weddingScope } from './uploads';
 
@@ -128,6 +129,8 @@ export async function weddingRoutes(app: FastifyInstance) {
     }
 
     const save = db.transaction(async (tx) => {
+      // The date as stored now (locked): the vendors' leads move from it (SOON-011).
+      const oldDate = body.weddingDate !== undefined ? await lockWeddingDate(tx, ctx.wedding.id) : null;
       const [w] = Object.keys(set).length
         ? await tx.update(wedding).set(set).where(eq(wedding.id, ctx.wedding.id)).returning()
         : [ctx.wedding];
@@ -140,6 +143,11 @@ export async function weddingRoutes(app: FastifyInstance) {
       if (body.phone !== undefined) await tx.update(user).set({ phone: body.phone }).where(eq(user.id, ctx.user.id));
       // A new wedding date re-plans the auto-generated, still-open checklist items.
       if (body.weddingDate !== undefined) await syncChecklist(tx, w!);
+      // …and tells the vendors: open leads move to it, booked ones get "check availability",
+      // every thread gets a notice. Clearing the date changes nothing for them.
+      if (body.weddingDate && body.weddingDate !== oldDate) {
+        await applyWeddingDateChange(tx, { weddingId: ctx.wedding.id, oldDate, newDate: body.weddingDate, byUserId: ctx.user.id });
+      }
       return w!;
     });
     let updated: WeddingRow;

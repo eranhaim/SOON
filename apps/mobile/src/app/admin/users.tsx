@@ -169,6 +169,7 @@ function CreateUserSheet({ visible, defaultRole, onClose, onDone }: { visible: b
 
 function ManageUserSheet({ user: u, isMe, onClose, onDone }: { user: AdminUserDTO | null; isMe: boolean; onClose: () => void; onDone: () => void }) {
   const [password, setPassword] = useState('');
+  const [banReason, setBanReason] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
 
   async function run(key: string, fn: () => Promise<unknown>, done: string) {
@@ -213,14 +214,29 @@ function ManageUserSheet({ user: u, isMe, onClose, onDone }: { user: AdminUserDT
             disabled={password.length < 8}
             onPress={() => run('pw', () => api(`/api/admin/users/${u.id}/password`, { method: 'PUT', json: { password } }), 'הסיסמה עודכנה')}
           />
+          {!isMe && !u.bannedAt ? (
+            <TextField
+              label="סיבת החסימה (המשתמש יראה אותה)"
+              value={banReason}
+              onChangeText={setBanReason}
+              maxLength={300}
+              placeholder="למשל: הפרה של תנאי השימוש"
+            />
+          ) : null}
           {!isMe ? (
             <Button
               variant="ghost"
               label={u.bannedAt ? 'ביטול חסימה' : 'חסימת המשתמש'}
               loading={busy === 'ban'}
               onPress={async () => {
-                if (!u.bannedAt && !(await confirm('חסימה', `לחסום את ${u.name}? הוא/היא יתנתקו מיד.`, 'חסימה'))) return;
-                await run('ban', () => api(`/api/admin/users/${u.id}/ban`, { method: 'PUT', json: { banned: !u.bannedAt } }), u.bannedAt ? 'החסימה בוטלה' : 'המשתמש נחסם');
+                if (
+                  !u.bannedAt &&
+                  !(await confirm('חסימה', `לחסום את ${u.name}? הוא/היא יתנתקו מיד, ועמוד העסק (אם יש) יוסתר מזוגות.`, 'חסימה'))
+                ) {
+                  return;
+                }
+                const json = u.bannedAt ? { banned: false } : { banned: true, reason: banReason.trim() || null };
+                await run('ban', () => api(`/api/admin/users/${u.id}/ban`, { method: 'PUT', json }), u.bannedAt ? 'החסימה בוטלה' : 'המשתמש נחסם');
               }}
             />
           ) : null}

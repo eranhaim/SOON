@@ -1,0 +1,1 @@
+ALTER TABLE "client_document" ADD COLUMN "issuer" jsonb;

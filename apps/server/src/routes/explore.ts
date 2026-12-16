@@ -8,7 +8,7 @@ import { db } from '../db';
 import { savedVendor, vendor } from '../db/schema';
 import { badRequest, isUuid, notFound } from '../http';
 import { findWeddingForUser, getUser, parseBody, requireWedding } from '../session';
-import { queryVendorCards, searchFilters } from '../services/vendor-cards';
+import { queryVendorCards, searchFilters, vendorListedSql } from '../services/vendor-cards';
 
 /** Opaque offset cursor. Fine at marketplace scale; switch to keyset if lists get long. */
 const encodeCursor = (offset: number) => Buffer.from(String(offset)).toString('base64url');
@@ -81,7 +81,7 @@ export async function exploreRoutes(app: FastifyInstance) {
     const [v] = await db
       .select({ id: vendor.id })
       .from(vendor)
-      .where(and(eq(vendor.id, vendorId), eq(vendor.status, 'approved')));
+      .where(and(eq(vendor.id, vendorId), vendorListedSql));
     if (!v) return notFound(reply);
     await db
       .insert(savedVendor)

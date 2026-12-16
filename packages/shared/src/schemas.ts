@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { VENDOR_CATEGORIES } from './categories';
+import { CUSTOM_CATEGORY_MAX, CUSTOM_CATEGORY_MIN, OTHER_CATEGORY, VENDOR_BUSINESS_CATEGORIES, VENDOR_CATEGORIES } from './categories';
 import { todayIso } from './dates';
 import { AVAILABILITY_STATUSES, CALENDAR_ENTRY_KINDS, GUEST_SIDES, LEAD_STATUSES, RSVP_STATUSES, WEDDING_EVENT_KINDS } from './enums';
 import { HANDLE_RE, HANDLE_RULES_HE, normalizeHandle } from './handle';
@@ -14,6 +14,17 @@ import { REGION_SLUGS } from './regions';
 export const agorot = z.number().int().nonnegative().max(2_000_000_000, 'הסכום גדול מדי');
 
 const categorySlug = z.enum(VENDOR_CATEGORIES.map((c) => c.slug) as [string, ...string[]]);
+/** A vendor's own business field: any category, or "other" with the field in their own words. */
+const vendorCategorySlug = z.enum(VENDOR_BUSINESS_CATEGORIES.map((c) => c.slug) as [string, ...string[]]);
+export const customCategorySchema = z
+  .string()
+  .trim()
+  .min(CUSTOM_CATEGORY_MIN, `כתבו את התחום (לפחות ${CUSTOM_CATEGORY_MIN} תווים)`)
+  .max(CUSTOM_CATEGORY_MAX, `עד ${CUSTOM_CATEGORY_MAX} תווים`);
+/** "אחר" needs the field in the vendor's own words. */
+const otherNeedsText = (v: { category?: string; customCategory?: string | null }) =>
+  v.category !== OTHER_CATEGORY || Boolean(v.customCategory?.trim());
+const otherNeedsTextMsg = { message: 'כתבו מה התחום שלכם', path: ['customCategory'] };
 const region = z.enum(REGION_SLUGS);
 /** A real calendar day as YYYY-MM-DD (rejects 2026-02-31 and the like). */
 export const isoDateSchema = z.iso.date({ error: 'תאריך לא תקין' });
@@ -87,7 +98,9 @@ export const vendorOnboardingSchema = z
     businessName: z.string().trim().min(2).max(100),
     /** First name of the person behind the business. */
     firstName: z.string().trim().min(2, 'נא לכתוב שם פרטי').max(40),
-    category: categorySlug,
+    category: vendorCategorySlug,
+    /** Required when category is "other". */
+    customCategory: customCategorySchema.optional(),
     phone,
     regions: z.array(region).min(1),
     /** Plan chosen at sign-up; it is free for the first month. */
@@ -96,16 +109,25 @@ export const vendorOnboardingSchema = z
     priceFrom: agorot.optional(),
     priceTo: agorot.optional(),
   })
-  .refine(priceRangeOk, priceRangeMsg);
+  .refine(priceRangeOk, priceRangeMsg)
+  .refine(otherNeedsText, otherNeedsTextMsg);
 export type VendorOnboarding = z.infer<typeof vendorOnboardingSchema>;
 
 /** "Help me write" the About text (works before the business exists, in sign-up). */
+export const ABOUT_TONES = ['warm', 'pro', 'light'] as const;
+export type AboutTone = (typeof ABOUT_TONES)[number];
 export const aboutDraftSchema = z.object({
   businessName: z.string().trim().min(2).max(100),
-  category: categorySlug,
+  category: vendorCategorySlug,
+  customCategory: customCategorySchema.nullable().optional(),
   regions: z.array(region).max(20).default([]),
-  notes: z.string().trim().max(1500).default(''),
+  /** The vendor's own words (or a draft they want rewritten). */
+  notes: z.string().trim().max(4000).default(''),
+  tone: z.enum(ABOUT_TONES).default('warm'),
+  /** "נוסח אחר": the text they already got, so the new one does not repeat it. */
+  previous: z.string().trim().max(4000).optional(),
 });
+export type AboutDraftInput = z.input<typeof aboutDraftSchema>;
 
 const optionalText = (max: number) => z.string().trim().max(max).nullable().optional();
 const optionalUrl = z
@@ -119,7 +141,9 @@ export const vendorProfileUpdateSchema = z
   .object({
     businessName: z.string().trim().min(2).max(100).optional(),
     contactFirstName: optionalText(40),
-    category: categorySlug.optional(),
+    category: vendorCategorySlug.optional(),
+    /** The field in the vendor's own words; required (here or already saved) when category is "other". */
+    customCategory: customCategorySchema.nullable().optional(),
     about: optionalText(4000),
     phone: phone.nullable().optional(),
     email: z.email().nullable().optional(),
@@ -133,7 +157,8 @@ export const vendorProfileUpdateSchema = z
     coverUrl: z.string().nullable().optional(),
     logoUrl: z.string().nullable().optional(),
   })
-  .refine(priceRangeOk, priceRangeMsg);
+  .refine(priceRangeOk, priceRangeMsg)
+  .refine((v) => v.category !== OTHER_CATEGORY || v.customCategory !== null, otherNeedsTextMsg);
 export type VendorProfileUpdate = z.infer<typeof vendorProfileUpdateSchema>;
 
 export const vendorPackageInputSchema = z.object({
@@ -158,6 +183,14 @@ export const addMediaSchema = z.object({
   caption: optionalText(300),
   kind: z.enum(['image', 'video']).optional(),
 });
+/** Edit one portfolio item: its caption, or a new (cropped) photo in its place. */
+export const updateMediaSchema = z
+  .object({
+    caption: optionalText(300),
+    /** Must be a URL previously issued by POST /api/uploads for this vendor. */
+    url: z.string().min(1).optional(),
+  })
+  .refine((v) => v.caption !== undefined || v.url !== undefined, { message: 'Nothing to update' });
 
 // ---------- admin ----------
 export const adminRejectSchema = z.object({ reason: z.string().trim().min(5, 'נא לפרט סיבה').max(1000) });
@@ -350,10 +383,26 @@ export type InquiryInput = z.infer<typeof inquirySchema>;
 
 export const messageSendSchema = z.object({ body: z.string().trim().min(1).max(4000) });
 
+/** How a client paid. Keys match PAYMENT_METHODS (labels) in business.ts. */
+export const PAYMENT_METHOD_KEYS = ['transfer', 'bit', 'paybox', 'credit', 'cash', 'check'] as const;
+export const paymentMethodSchema = z.enum(PAYMENT_METHOD_KEYS);
+
+/** Israeli ID (ת"ז) or company number (ח"פ): digits only, up to 9 (spaces and dashes are dropped). */
+const clientIdNumber = z
+  .string()
+  .trim()
+  .transform((v) => v.replace(/[\s-]/g, ''))
+  .pipe(z.string().regex(/^\d{0,9}$/, 'ת"ז / ח"פ: ספרות בלבד, עד 9'))
+  .transform((v) => v || null)
+  .nullable()
+  .optional();
+
 const leadFields = {
   clientName: z.string().trim().min(1).max(120),
   clientPhone: nullableAnyPhoneSchema,
   clientEmail: z.email().nullable().optional().or(z.literal('').transform(() => null)),
+  clientAddress: nullableText(200),
+  clientIdNumber,
   eventDate: isoDate.nullable().optional(),
   location: nullableText(200),
   guestCount: z.number().int().min(1).max(5000).nullable().optional(),
@@ -362,7 +411,20 @@ const leadFields = {
   nextAction: nullableText(200),
   nextActionAt: isoDateTime.nullable().optional(),
 };
-export const leadCreateSchema = z.object(leadFields);
+export const leadCreateSchema = z.object({
+  ...leadFields,
+  /** Pipeline stage to start in (default: new). */
+  status: z.enum(LEAD_STATUSES).optional(),
+  /** A deposit the client already paid: saved as a paid payment. */
+  deposit: z
+    .object({
+      amount: agorot.min(1, 'סכום המקדמה חסר'),
+      method: paymentMethodSchema.nullable().optional(),
+      paidOn: isoDate.nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+});
 export const leadUpdateSchema = z.object({ ...leadFields, status: z.enum(LEAD_STATUSES) }).partial();
 export type LeadCreate = z.infer<typeof leadCreateSchema>;
 
@@ -373,8 +435,12 @@ export const leadPaymentInputSchema = z.object({
   paid: z.boolean().optional(),
   /** The day the couple paid: marks the payment paid on that day (null: not paid yet). */
   paidOn: isoDate.nullable().optional(),
+  method: paymentMethodSchema.nullable().optional(),
   note: nullableText(500),
 });
+
+/** The dashboard receipt reminder: "later" hides it for this client, "never" turns it off. */
+export const receiptNudgeSchema = z.object({ action: z.enum(['later', 'never']) });
 export const leadPaymentUpdateSchema = leadPaymentInputSchema.partial();
 
 export const calendarEntryInputSchema = z

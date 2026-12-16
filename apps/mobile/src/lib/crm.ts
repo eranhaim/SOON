@@ -6,7 +6,7 @@ import { ACTIVE_LEAD_STATUSES, daysBetween, formatAgorot, isoDateOf, todayIso, t
 
 import { formatDayDots } from './dates';
 
-export type AttentionKind = 'reply' | 'reminder' | 'payment' | 'event' | 'new' | 'scheduled';
+export type AttentionKind = 'reply' | 'reminder' | 'payment' | 'receipt' | 'event' | 'new' | 'scheduled';
 
 export type Attention = {
   kind: AttentionKind;
@@ -61,6 +61,19 @@ export function attentionFor(l: LeadListItem): Attention | null {
         label: d < 0 ? `${l.nextPayment.title} ${amount} באיחור של ${-d} ימים` : `${l.nextPayment.title} ${amount} לגבייה ${relativeDays(d)}`,
         urgent: d <= 0,
         rank: 2,
+      };
+    }
+  }
+  // On the event day and the day after: a gentle prompt to issue the receipt (the dashboard
+  // asks again from day 3). The server only sets needsReceipt when the vendor wants these.
+  if (l.needsReceipt && l.eventDate) {
+    const d = daysUntil(l.eventDate);
+    if (d === 0 || d === -1) {
+      return {
+        kind: 'receipt',
+        label: d === 0 ? 'האירוע היום · אחרי התשלום, להוציא קבלה' : 'האירוע היה אתמול · להוציא קבלה',
+        urgent: true,
+        rank: 2.5,
       };
     }
   }

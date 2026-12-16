@@ -7,6 +7,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { PLANS, type VendorAccountDTO } from '@soon/shared';
 
+import { GuideTarget, useGuideTarget } from '@/components/GuideTarget';
 import { PressableScale } from '@/components/motion';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
@@ -17,16 +18,18 @@ import { copyLink, shareVendorLink, vendorLink } from '@/lib/links';
 import { keys, useApiQuery } from '@/lib/query';
 import { useSessionUser } from '@/lib/session';
 import { useOwnVendor } from '@/lib/vendor-context';
+import { galleryCount } from '@/lib/vendor-media';
 import { colors, fonts, radius, shadow, space } from '@/theme/tokens';
 
 const go = (href: string) => () => router.push(href as Href);
 
-/** Business hub: the storefront (edited in place), numbers, money & documents, plan, settings. */
+/** Business hub: the page as couples see it, the profile form, numbers, money & documents, plan, settings. */
 export default function Business() {
   const { vendor } = useOwnVendor();
   const { user } = useSessionUser();
   const account = useApiQuery<VendorAccountDTO>(keys.account, '/api/vendors/me/account').data;
   const [busy, setBusy] = useState<string | null>(null);
+  const linkTarget = useGuideTarget('vendor.business.link');
   const isDemo = Boolean(user?.email.endsWith('@demo.soon'));
   const plan = PLANS.find((p) => p.key === account?.plan);
 
@@ -43,26 +46,28 @@ export default function Business() {
 
   return (
     <Screen eyebrow="ניהול העסק" title="העסק">
-      <PressableScale onPress={go('/vendor/storefront')} style={styles.cover} accessibilityRole="button" accessibilityLabel="פרטי העסק">
-        {vendor.coverUrl ? <Image source={vendor.coverUrl} style={StyleSheet.absoluteFill} contentFit="cover" transition={300} /> : null}
-        <LinearGradient colors={['rgba(36,18,15,0)', 'rgba(36,18,15,0.8)']} locations={[0.3, 1]} style={StyleSheet.absoluteFill} />
-        <View style={styles.coverText}>
-          <Text variant="eyebrow" color="rgba(255,255,255,0.75)">
-            {vendor.categoryLabel}
-          </Text>
-          <Text color={colors.inverse} style={styles.name}>
-            {vendor.businessName}
-          </Text>
-          <View style={styles.coverRow}>
-            <StatusBadge status={vendor.status} />
-            <Text variant="caption" color={colors.inverse} style={{ fontFamily: fonts.bodyMedium }}>
-              צפייה ועריכה של עמוד העסק ←
+      <GuideTarget id="vendor.business.page">
+        <PressableScale onPress={go('/vendor/storefront')} style={styles.cover} accessibilityRole="button" accessibilityLabel="העמוד שלי">
+          {vendor.coverUrl ? <Image source={vendor.coverUrl} style={StyleSheet.absoluteFill} contentFit="cover" transition={300} /> : null}
+          <LinearGradient colors={['rgba(36,18,15,0)', 'rgba(36,18,15,0.8)']} locations={[0.3, 1]} style={StyleSheet.absoluteFill} />
+          <View style={styles.coverText}>
+            <Text variant="eyebrow" color="rgba(255,255,255,0.75)">
+              {vendor.categoryLabel}
             </Text>
+            <Text color={colors.inverse} style={styles.name}>
+              {vendor.businessName}
+            </Text>
+            <View style={styles.coverRow}>
+              <StatusBadge status={vendor.status} />
+              <Text variant="caption" color={colors.inverse} style={{ fontFamily: fonts.bodyMedium }}>
+                צפייה ועריכה של עמוד העסק ←
+              </Text>
+            </View>
           </View>
-        </View>
-      </PressableScale>
+        </PressableScale>
+      </GuideTarget>
 
-      <View style={styles.linkCard}>
+      <View ref={linkTarget} collapsable={false} style={styles.linkCard}>
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="label" style={{ fontFamily: fonts.bodyMedium }}>
             הקישור שלכם
@@ -83,14 +88,16 @@ export default function Business() {
       </View>
 
       <Group title="העסק שלי">
-        <ListRow icon="user" label="פרטי העסק" hint="העמוד שזוגות רואים — עריכה ישירה מתוכו" onPress={go('/vendor/storefront')} />
-        <ListRow icon="bar-chart-2" label="נתונים וסטטיסטיקות" hint="צפיות, שמירות, פניות ועסקאות לפי שבועות" onPress={go('/vendor/stats')} />
+        <ListRow icon="eye" label="העמוד שלי" hint="כך זוגות רואים אתכם. הקישו על תמונה כדי לערוך אותה" onPress={go('/vendor/storefront')} />
+        <ListRow icon="user" label="עריכת פרופיל" hint="שם, תחום, אודות, אזורים ופרטי קשר" onPress={go('/vendor/profile')} />
+        <ListRow icon="image" label="תמונות וסידור" hint={`${galleryCount(vendor.media.length)} · קאבר, לוגו וסדר הגלריה`} onPress={go('/vendor/portfolio')} />
+        <ListRow icon="package" label="חבילות ומחירים" hint="מה כל חבילה כוללת ובכמה" onPress={go('/vendor/packages')} />
+        <ListRow icon="help-circle" label="שאלות נפוצות" hint="תשובות לשאלות שזוגות שואלים תמיד" onPress={go('/vendor/faq')} />
       </Group>
 
       <Group title="כספים ומסמכים">
-        <ListRow icon="trending-up" label="הכנסות ותשלומים" hint="נגבה, צפוי להיכנס, מקדמות ויתרות" onPress={go('/vendor/finance?tab=income')} />
-        <ListRow icon="file-minus" label="הוצאות העסק" hint="טבלת הוצאות עם קבלות וחשבוניות" onPress={go('/vendor/finance?tab=expenses')} />
-        <ListRow icon="file-text" label="מסמכים ללקוחות" hint="קבלות, הצעות מחיר ודרישות תשלום" onPress={go('/vendor/finance?tab=documents')} />
+        <ListRow icon="trending-up" label="הכנסות ונתונים" hint="נגבה וצפוי להיכנס, צפיות, פניות ועסקאות" onPress={go('/vendor/finance')} />
+        <ListRow icon="folder" label="המסמכים שלי" hint="קבלות, הוצאות עם צילום, חוזים, ורואה החשבון" onPress={go('/vendor/documents')} />
         <ListRow icon="edit-3" label="חוזים והסכמים" hint="תבניות, חוזה לכל לקוח, עריכה עם AI וחתימה דיגיטלית" onPress={go('/vendor/contracts')} />
       </Group>
 

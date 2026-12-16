@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type InfiniteData, type QueryKey } from '@tanstack/react-query';
 import { router } from 'expo-router';
 
 import type { CoupleHomeDTO, SavedVendorDTO, VendorCardDTO, VendorSearchResult } from '@soon/shared';
@@ -8,8 +8,20 @@ import { notify } from './confirm';
 import { keys, useApiQuery } from './query';
 import { useSessionUser } from './session';
 
-const flip = (cards: VendorCardDTO[], id: string, saved: boolean) =>
-  cards.map((c) => (c.id === id ? { ...c, saved, saveCount: c.saveCount + (saved ? 1 : -1) } : c));
+const flip = <T extends VendorCardDTO[] | undefined>(cards: T, id: string, saved: boolean): T =>
+  (cards?.map((c) => (c.id === id ? { ...c, saved, saveCount: c.saveCount + (saved ? 1 : -1) } : c)) ?? cards) as T;
+
+/**
+ * Search results are cached either as one page or as an infinite list ({ pages }), the explore
+ * screen's shape. Treating the infinite list as one page threw inside onMutate, so the save
+ * never reached the server after a search (SOON-010).
+ */
+type SearchCache = VendorSearchResult | InfiniteData<VendorSearchResult>;
+function flipSearch(old: SearchCache | undefined, id: string, saved: boolean): SearchCache | undefined {
+  if (!old) return old;
+  if ('pages' in old) return { ...old, pages: old.pages.map((p) => (p ? { ...p, items: flip(p.items, id, saved) } : p)) };
+  return 'items' in old ? { ...old, items: flip(old.items, id, saved) } : old;
+}
 
 /**
  * Save / unsave a vendor for the couple's wedding (spec §6). Optimistic across every cached
@@ -29,9 +41,7 @@ export function useToggleSave() {
         ...qc.getQueriesData({ queryKey: keys.home }),
         ...qc.getQueriesData({ queryKey: keys.saved }),
       ];
-      qc.setQueriesData<VendorSearchResult>({ queryKey: keys.searchAll }, (old) =>
-        old ? { ...old, items: flip(old.items, vendorId, saved) } : old,
-      );
+      qc.setQueriesData<SearchCache>({ queryKey: keys.searchAll }, (old) => flipSearch(old, vendorId, saved));
       qc.setQueryData<CoupleHomeDTO>(keys.home, (old) =>
         old ? { ...old, recommended: flip(old.recommended, vendorId, saved), fresh: flip(old.fresh, vendorId, saved) } : old,
       );

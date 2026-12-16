@@ -10,6 +10,7 @@ import { Loading, Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { api } from '@/lib/api';
 import { keys, useApiQuery } from '@/lib/query';
+import { reviewsText } from '@/lib/plural';
 import { colors, hairline, space } from '@/theme/tokens';
 
 const COL = 200;
@@ -34,7 +35,7 @@ export default function Compare() {
 
   const rows: { label: string; value: (c: SavedVendorDTO, p?: VendorPublicDTO) => string }[] = [
     { label: 'מחיר', value: (c) => formatPriceRange(c.priceFromAgorot, c.priceToAgorot) || '—' },
-    { label: 'דירוג', value: (c) => (c.ratingAvg != null ? `${c.ratingAvg.toFixed(1)} (${c.reviewCount} ביקורות)` : 'אין ביקורות') },
+    { label: 'דירוג', value: (c) => (c.ratingAvg != null ? `${c.ratingAvg.toFixed(1)} (${reviewsText(c.reviewCount)})` : 'אין ביקורות') },
     { label: 'זמינות בתאריך שלכם', value: (c) => (c.availability === 'available' ? 'פנוי' : c.availability === 'booked' ? 'תפוס' : 'לא ידוע') },
     { label: 'אזורים', value: (c) => c.regions.map(regionLabel).join(', ') || '—' },
     {

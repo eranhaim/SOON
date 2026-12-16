@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { DEFAULT_MATCH_CALLS, NOTIFICATION_KINDS, type MatchCallSettings, type NotificationKind, type VendorAccountDTO } from '@soon/shared';
+import {
+  DEFAULT_MATCH_CALLS,
+  NOTIFICATION_KINDS,
+  vendorSettingsSchema,
+  type MatchCallSettings,
+  type NotificationKind,
+  type VendorAccountDTO,
+} from '@soon/shared';
 
 import { Button } from '@/components/Button';
 import { resetGuides } from '@/components/GuideHost';
@@ -23,13 +30,19 @@ import { colors, fonts, space } from '@/theme/tokens';
 
 const DAY_NAMES = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 
+/** Where issued documents and expense scans are emailed (empty = the account email / no accountant). */
+type DocMail = { documentsEmail: string; accountantEmail: string };
+const docMailSchema = vendorSettingsSchema.pick({ documentsEmail: true, accountantEmail: true });
+
 /** Vendor settings: notifications, CRM automation, match-call hours, invoice details, account, language. */
 export default function Settings() {
   const q = useApiQuery<VendorAccountDTO>(keys.account, '/api/vendors/me/account');
-  const m = useApiMutation<VendorAccountDTO>({ setData: keys.account });
+  const m = useApiMutation<VendorAccountDTO>({ setData: keys.account, invalidate: [keys.leads, keys.dashboard] });
   const { user } = useSessionUser();
   const accounts = useLinkedAccounts();
   const [invoice, setInvoice] = useState<{ taxId: string; address: string } | null>(null);
+  const [mail, setMail] = useState<DocMail | null>(null);
+  const [mailErr, setMailErr] = useState<Partial<DocMail>>({});
   const [pw, setPw] = useState({ current: '', next: '' });
   const [pwBusy, setPwBusy] = useState(false);
 
@@ -41,6 +54,29 @@ export default function Settings() {
   const saveCalls = (next: MatchCallSettings) => {
     if (next.from >= next.to) return notify('שעות לא תקינות', 'שעת הסיום צריכה להיות אחרי שעת ההתחלה.');
     patch({ matchCalls: next });
+  };
+  const docMail = mail ?? { documentsEmail: acc.settings.documentsEmail ?? '', accountantEmail: acc.settings.accountantEmail ?? '' };
+  const editMail = (k: keyof DocMail, v: string) => {
+    setMail({ ...docMail, [k]: v });
+    if (mailErr[k]) setMailErr({ ...mailErr, [k]: undefined });
+  };
+  const saveMail = () => {
+    const parsed = docMailSchema.safeParse({ documentsEmail: docMail.documentsEmail.trim(), accountantEmail: docMail.accountantEmail.trim() });
+    if (!parsed.success) {
+      const errs: Partial<DocMail> = {};
+      for (const i of parsed.error.issues) errs[i.path[0] as keyof DocMail] = 'כתובת מייל לא תקינה';
+      return setMailErr(errs);
+    }
+    m.mutate(
+      { path: '/api/vendors/me/settings', method: 'PATCH', json: parsed.data },
+      {
+        onSuccess: (a) => {
+          setMail(null);
+          notify('כתובות המייל נשמרו', a.settings.accountantEmail ? 'מעכשיו כל קבלה והוצאה יישלחו גם לרואה החשבון.' : undefined, 'success');
+        },
+        onError: (e) => notify('השמירה נכשלה', errorMessage(e), 'error'),
+      },
+    );
   };
 
   async function changePassword() {
@@ -72,6 +108,12 @@ export default function Settings() {
           hint="כשכבוי, אפשר להוסיף לקוח בלחיצה מתוך השיחה."
           value={acc.settings.autoLeadFromInquiry}
           onChange={(v) => patch({ autoLeadFromInquiry: v })}
+        />
+        <Toggle
+          label="תזכורת להוציא קבלה אחרי אירוע"
+          hint="ביום האירוע ואחריו, כשעוד אין קבלה ללקוח."
+          value={acc.settings.receiptNudges !== false}
+          onChange={(v) => patch({ receiptNudges: v })}
         />
       </Section>
 
@@ -135,6 +177,46 @@ export default function Settings() {
               )
             }
           />
+        ) : null}
+      </Section>
+
+      <Section title="מסמכים ורואה חשבון">
+        <Text variant="caption" color={colors.inkMuted}>
+          כל קבלה שתפיקו וכל צילום קבלה של הוצאה נשלחים במייל עם הקובץ, מהמייל של SOON ובשם העסק שלכם. תשובה למייל תגיע אליכם.
+        </Text>
+        <TextField
+          label="המייל שלי (לעותקים)"
+          ltr
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="email-address"
+          placeholder={acc.accountEmail ?? 'name@example.com'}
+          value={docMail.documentsEmail}
+          onChangeText={(v) => editMail('documentsEmail', v)}
+          error={mailErr.documentsEmail}
+        />
+        <TextField
+          label="המייל של רואה החשבון"
+          ltr
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="email-address"
+          placeholder="accountant@example.com"
+          value={docMail.accountantEmail}
+          onChangeText={(v) => editMail('accountantEmail', v)}
+          error={mailErr.accountantEmail}
+        />
+        {mail ? <Button label="שמירת כתובות המייל" loading={m.isPending} onPress={saveMail} /> : null}
+        <Toggle
+          label="שליחה אוטומטית לרואה החשבון"
+          hint="כשכבוי, העותקים מגיעים רק אליכם, ואפשר לשלוח לרואה החשבון מכל מסמך."
+          value={acc.settings.autoSendToAccountant}
+          onChange={(v) => patch({ autoSendToAccountant: v })}
+        />
+        {!acc.mailAvailable ? (
+          <Text variant="caption" color={colors.accent}>
+            השליחה במייל עוד לא פעילה. הכתובות נשמרות, והשליחה תתחיל כשהיא תופעל.
+          </Text>
         ) : null}
       </Section>
 

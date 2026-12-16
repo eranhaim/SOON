@@ -8,7 +8,13 @@ import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 
-import type { CallSlotsDTO, MyReviewResponse, VendorPublicDTO } from '@soon/shared';
+import {
+  REVIEW_CONTEXT_LABELS,
+  reviewNotAllowedMessage,
+  type CallSlotsDTO,
+  type MyReviewResponse,
+  type VendorPublicDTO,
+} from '@soon/shared';
 
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { notify } from '@/lib/confirm';
@@ -38,10 +44,10 @@ const INQUIRY_TEXT: Record<InquiryKind, (name: string) => string> = {
   quote: () => 'היי, נשמח לקבל הצעת מחיר.',
 };
 
-/** When the API says the couple has no wedding yet, send them to finish it first. */
-function handleNoWedding(err: unknown): boolean {
+/** When the API says the couple has no wedding yet, send them to finish it first, then back to `next`. */
+function handleNoWedding(err: unknown, next?: string): boolean {
   if (err instanceof ApiError && err.status === 404 && /wedding/i.test(String(err.data.error ?? ''))) {
-    router.push('/couple/onboarding' as Href);
+    router.push((next ? `/couple/onboarding?next=${encodeURIComponent(next)}` : '/couple/onboarding') as Href);
     return true;
   }
   return false;
@@ -89,7 +95,7 @@ export function InquirySheet({
       onClose();
       router.push({ pathname: '/messages/[id]', params: { id: r.conversationId } });
     } catch (err) {
-      if (!handleNoWedding(err)) setError(errorMessage(err));
+      if (!handleNoWedding(err, `/v/${vendor.slug}?chat=1`)) setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -161,7 +167,7 @@ export function MatchCallSheet({ vendor, visible, onClose }: { vendor: VendorPub
       onClose();
       router.push({ pathname: '/messages/[id]', params: { id: r.conversationId } });
     } catch (err) {
-      if (!handleNoWedding(err)) setError(errorMessage(err));
+      if (!handleNoWedding(err, `/v/${vendor.slug}`)) setError(errorMessage(err));
       if (err instanceof ApiError && err.status === 409) void slots.refetch();
     } finally {
       setBusy(false);
@@ -261,7 +267,7 @@ function Stars({ value, onChange, size = 28 }: { value: number; onChange: (n: nu
   return (
     <View style={styles.stars} accessibilityRole="adjustable" accessibilityValue={{ min: 1, max: 5, now: value }}>
       {[1, 2, 3, 4, 5].map((n) => (
-        <PressableScale key={n} accessibilityLabel={`${n} כוכבים`} scaleTo={0.85} onPress={() => onChange(n)} hitSlop={4}>
+        <PressableScale key={n} accessibilityRole="button" accessibilityLabel={n === 1 ? 'כוכב אחד' : `${n} כוכבים`} scaleTo={0.85} onPress={() => onChange(n)} hitSlop={4}>
           <Feather name="star" size={size} color={n <= value ? colors.gold : colors.stoneDeep} />
         </PressableScale>
       ))}
@@ -272,11 +278,10 @@ function Stars({ value, onChange, size = 28 }: { value: number; onChange: (n: nu
 /** How a couple who has not contacted the vendor yet can do it from the review sheet. */
 export type ContactVia = 'message' | 'call';
 
-const NOT_ELIGIBLE_TEXT = 'אפשר לכתוב ביקורת אחרי שפניתם לספק – בהודעה או בשיחת התאמה.';
-
 /**
- * A couple writes (or edits) their review of a vendor. Only couples who contacted the vendor may
- * write one; the others see how to contact the vendor instead of an empty form.
+ * A couple writes (or edits) their review of a vendor (one per vendor). Only couples who were in
+ * touch with the vendor may write one (see reviewEligibility on the server); the others see why
+ * and when they can, and how to contact the vendor, instead of an empty form.
  */
 export function ReviewSheet({
   vendor,
@@ -328,21 +333,23 @@ export function ReviewSheet({
       ]);
       onClose();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 403 && err.data.error === 'not_eligible') {
-        notify('עוד לא פניתם לספק', NOT_ELIGIBLE_TEXT, 'info');
+      if (err instanceof ApiError && err.status === 403 && err.data.code === 'not_eligible') {
+        notify('עוד לא אפשר לכתוב ביקורת', err.message, 'info');
         // Refresh eligibility so the sheet switches to the "contact the vendor first" view.
         void qc.invalidateQueries({ queryKey: keys.myReview(vendor.id) });
-      } else if (!handleNoWedding(err)) setError(errorMessage(err));
+      } else if (!handleNoWedding(err, `/v/${vendor.slug}`)) setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
   }
 
-  if (mine.isPending || mine.data?.canReview === false) {
+  if (mine.isPending || mine.isError || mine.data?.canReview === false) {
     const contact = (via: ContactVia) => {
       onClose();
       onContact(via);
     };
+    // They already wrote and wait for an answer: no need to push another message.
+    const waiting = mine.data?.reason === 'wait';
     return (
       <Sheet
         visible={visible}
@@ -350,7 +357,11 @@ export function ReviewSheet({
         eyebrow={vendor.businessName}
         title="כתיבת ביקורת"
         footer={
-          mine.isPending ? undefined : (
+          mine.isPending ? undefined : mine.isError ? (
+            <Button label="נסו שוב" icon="refresh-cw" onPress={() => void mine.refetch()} style={{ flex: 1 }} />
+          ) : waiting ? (
+            <Button label="הבנתי" onPress={onClose} style={{ flex: 1 }} />
+          ) : (
             <>
               <Button label="שליחת הודעה" icon="message-circle" onPress={() => contact('message')} style={{ flex: 1 }} />
               <Button variant="soft" label="שיחת התאמה" icon="phone-call" onPress={() => contact('call')} style={{ flex: 1 }} />
@@ -361,15 +372,18 @@ export function ReviewSheet({
           <ActivityIndicator color={colors.accent} style={{ marginVertical: space.xl }} />
         ) : (
           <View style={styles.notice}>
-            <Feather name="message-square" size={20} color={colors.gold} />
+            <Feather name={mine.isError ? 'wifi-off' : waiting ? 'clock' : 'message-square'} size={20} color={colors.gold} />
             <Text variant="body" color={colors.inkSoft} style={{ flex: 1 }}>
-              {NOT_ELIGIBLE_TEXT}
+              {mine.isError
+                ? errorMessage(mine.error)
+                : reviewNotAllowedMessage(mine.data?.reason ?? null, mine.data?.eligibleAt ?? null)}
             </Text>
           </View>
         )}
       </Sheet>
     );
   }
+  const context = mine.data?.context;
 
   return (
     <Sheet
@@ -384,6 +398,11 @@ export function ReviewSheet({
           דירוג כללי
         </Text>
       </View>
+      {context ? (
+        <Text variant="caption" color={colors.inkMuted} style={{ textAlign: 'center' }}>
+          {`הביקורת תופיע עם התג "${REVIEW_CONTEXT_LABELS[context]}"`}
+        </Text>
+      ) : null}
       {SUB_RATINGS.map((s) => (
         <View key={s.key} style={styles.subRow}>
           <Text variant="bodySmall" style={{ flex: 1 }}>

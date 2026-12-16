@@ -10,6 +10,7 @@ import { LeadContracts } from '@/components/contracts/LeadContracts';
 import { LeadPaymentsSection } from '@/components/crm/LeadPayments';
 import { LeadActions, LeadCalendar, LeadDetails, LeadMeta, LeadNextStep, LeadNotes, LeadStage } from '@/components/crm/LeadSections';
 import { FirstMessageSheet, LeadEditSheet, NoteSheet } from '@/components/crm/LeadSheets';
+import { useBookedFollowUp } from '@/components/crm/useBookedFollowUp';
 import { useLeadUpdate } from '@/components/crm/useLeadUpdate';
 import { Loading, Screen } from '@/components/Screen';
 import { api, errorMessage } from '@/lib/api';
@@ -30,6 +31,7 @@ export default function LeadDetail() {
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState<'add' | 'edit' | null>(null);
   const [writing, setWriting] = useState(false);
+  const booked = useBookedFollowUp();
 
   if (q.isPending || !q.data) return <Loading />;
   const l = q.data;
@@ -38,12 +40,8 @@ export default function LeadDetail() {
     update.mutate(
       { path: `/api/leads/${id}`, method: 'PATCH', json: { status } },
       {
-        onSuccess: async (res) => {
-          // Just closed and no booked slot yet: offer to block the date (nothing is created without the vendor).
-          if (res.suggestCalendar && (await confirm('הלקוח נסגר', 'לסמן את התאריך כתפוס ביומן?', 'ליומן'))) {
-            router.push('/vendor/calendar' as Href);
-          }
-        },
+        // Just closed: offer a contract (none yet) and / or blocking the date. Nothing is created without the vendor.
+        onSuccess: (res) => booked.offer(res),
         onError: (e) => notify('השלב לא עודכן', errorMessage(e), 'error'),
       },
     );
@@ -82,6 +80,7 @@ export default function LeadDetail() {
       {editing ? <LeadEditSheet lead={l} visible onClose={() => setEditing(false)} /> : null}
       {note ? <NoteSheet lead={l} mode={note} onClose={() => setNote(null)} /> : null}
       {l.weddingId && !l.conversationId ? <FirstMessageSheet weddingId={l.weddingId} visible={writing} onClose={() => setWriting(false)} /> : null}
+      {booked.element}
     </Screen>
   );
 }

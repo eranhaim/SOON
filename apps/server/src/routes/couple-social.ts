@@ -10,8 +10,11 @@ import type { FastifyInstance } from 'fastify';
 import {
   communityProfileSchema,
   coupleMessageSchema,
+  REVIEW_NO_REPLY_DAYS,
   reviewInputSchema,
+  reviewNotAllowedMessage,
   reviewReplySchema,
+  type ReviewContext,
   type CommunityCoupleDTO,
   type CoupleChatDetail,
   type CoupleChatListItem,
@@ -20,8 +23,9 @@ import {
 } from '@soon/shared';
 
 import { db } from '../db';
-import { coupleChat, coupleChatMessage, lead, review, user, vendor, wedding, weddingInvite, weddingMember } from '../db/schema';
+import { coupleChat, coupleChatMessage, review, user, vendor, wedding, weddingInvite, weddingMember } from '../db/schema';
 import { badRequest, conflict, isUuid, notFound } from '../http';
+import { vendorListedSql } from '../services/vendor-cards';
 import { findWeddingForUser, parseBody, requireOwnVendor, requireUser, requireWedding } from '../session';
 
 const INVITE_DAYS = 14;
@@ -43,19 +47,49 @@ export async function coupleChatUnread(weddingId: string, userId: string): Promi
   return rows.rows[0]?.n ?? 0;
 }
 
+export type ReviewEligibility = {
+  /** How the couple knows the vendor; null = may not review (yet). */
+  context: ReviewContext | null;
+  reason: 'no_contact' | 'wait' | null;
+  /** When `reason` is 'wait': the moment the review opens if the vendor still hasn't answered. */
+  eligibleAt: string | null;
+};
+
 /**
- * A couple may review a vendor only after they interacted: a message thread (an inquiry, a match
- * call or a call-back request all open one), a lead the vendor has for this wedding, or a vendor
- * calendar entry (e.g. a booked match call) linked to the wedding. Each EXISTS uses a
- * (vendor_id, wedding_id) unique key or the wedding index.
+ * Who may review whom (SOON-005). A couple may review a vendor when:
+ * - 'worked': they booked the vendor (a booked / completed lead);
+ * - 'contact': the vendor answered them in the thread, added them as a client, moved their lead
+ *   forward, or they already had a match call;
+ * - 'no_reply': they wrote to the vendor at least REVIEW_NO_REPLY_DAYS ago and got no answer.
+ * Opening a thread alone is not enough: a couple who just wrote waits for an answer first.
+ * Automatic notices (message kind 'system') don't count as writing. Each lookup uses the
+ * (vendor_id, wedding_id) unique keys or the wedding index.
  */
-export async function canReview(weddingId: string, vendorId: string): Promise<boolean> {
-  const rows = await db.execute<{ ok: boolean }>(sql`
-    select exists (select 1 from conversation where wedding_id = ${weddingId} and vendor_id = ${vendorId})
-      or exists (select 1 from lead where wedding_id = ${weddingId} and vendor_id = ${vendorId})
-      or exists (select 1 from availability_entry where wedding_id = ${weddingId} and vendor_id = ${vendorId})
-      as ok`);
-  return rows.rows[0]?.ok === true;
+export async function reviewEligibility(weddingId: string, vendorId: string): Promise<ReviewEligibility> {
+  const rows = await db.execute<{ worked: boolean; contact: boolean; first_wrote: string | null }>(sql`
+    with t as (
+      select c.id, v.owner_user_id from conversation c join vendor v on v.id = c.vendor_id
+      where c.wedding_id = ${weddingId} and c.vendor_id = ${vendorId}
+    )
+    select
+      exists (select 1 from lead l where l.wedding_id = ${weddingId} and l.vendor_id = ${vendorId}
+        and l.status in ('booked', 'completed')) as worked,
+      exists (select 1 from t join message m on m.conversation_id = t.id where m.sender_user_id = t.owner_user_id)
+        or exists (select 1 from lead l where l.wedding_id = ${weddingId} and l.vendor_id = ${vendorId}
+          and (l.source = 'manual' or l.status in ('contacted', 'meeting', 'proposal', 'pending')))
+        or exists (select 1 from availability_entry e where e.wedding_id = ${weddingId} and e.vendor_id = ${vendorId}
+          and e.kind = 'call' and e.status = 'booked' and e.ends_at < now()) as contact,
+      (select min(m.created_at) from t join message m on m.conversation_id = t.id
+        where m.sender_user_id <> t.owner_user_id and m.kind is null) as first_wrote`);
+  const r = rows.rows[0];
+  if (r?.worked) return { context: 'worked', reason: null, eligibleAt: null };
+  if (r?.contact) return { context: 'contact', reason: null, eligibleAt: null };
+  if (r?.first_wrote) {
+    const opensAt = new Date(new Date(r.first_wrote).getTime() + REVIEW_NO_REPLY_DAYS * 86_400_000);
+    if (opensAt.getTime() <= Date.now()) return { context: 'no_reply', reason: null, eligibleAt: null };
+    return { context: null, reason: 'wait', eligibleAt: opensAt.toISOString() };
+  }
+  return { context: null, reason: 'no_contact', eligibleAt: null };
 }
 
 async function listChats(weddingId: string, userId: string, chatId?: string): Promise<CoupleChatListItem[]> {
@@ -165,7 +199,7 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
         .select()
         .from(review)
         .where(and(eq(review.vendorId, request.params.vendorId), eq(review.weddingId, ctx.wedding.id))),
-      canReview(ctx.wedding.id, request.params.vendorId),
+      reviewEligibility(ctx.wedding.id, request.params.vendorId),
     ]);
     const dto: MyReviewDTO = r
       ? {
@@ -178,13 +212,20 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
           body: r.body,
         }
       : null;
-    // A review written before the interaction rule existed stays editable.
-    const res: MyReviewResponse = { review: dto, canReview: eligible || dto !== null };
+    // One review per couple per vendor, always editable once written.
+    const res: MyReviewResponse = {
+      review: dto,
+      canReview: eligible.context !== null || dto !== null,
+      context: eligible.context ?? r?.context ?? null,
+      reason: dto ? null : eligible.reason,
+      eligibleAt: dto ? null : eligible.eligibleAt,
+    };
     return res;
   });
 
   /**
-   * Write or update the couple's review. Only after an interaction with the vendor (see canReview).
+   * Write or update the couple's review (one per couple per vendor). Only when reviewEligibility
+   * allows it; an existing review stays editable. The context tag follows the current relationship.
    * "Verified" when they booked the vendor through SOON.
    */
   app.put<{ Params: { vendorId: string } }>('/api/vendors/:vendorId/my-review', async (request, reply) => {
@@ -196,17 +237,23 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
     const [v] = await db
       .select({ id: vendor.id })
       .from(vendor)
-      .where(and(eq(vendor.id, request.params.vendorId), eq(vendor.status, 'approved')));
+      .where(and(eq(vendor.id, request.params.vendorId), vendorListedSql));
     if (!v) return notFound(reply);
-    if (!(await canReview(ctx.wedding.id, v.id))) {
-      const hasReview = (await db.$count(review, and(eq(review.vendorId, v.id), eq(review.weddingId, ctx.wedding.id)))) > 0;
-      if (!hasReview) return reply.status(403).send({ error: 'not_eligible' });
+    const eligible = await reviewEligibility(ctx.wedding.id, v.id);
+    const [existing] = await db
+      .select({ context: review.context })
+      .from(review)
+      .where(and(eq(review.vendorId, v.id), eq(review.weddingId, ctx.wedding.id)));
+    const context = eligible.context ?? existing?.context ?? null;
+    if (!context) {
+      return reply.status(403).send({
+        error: reviewNotAllowedMessage(eligible.reason, eligible.eligibleAt),
+        code: 'not_eligible',
+        reason: eligible.reason,
+        eligibleAt: eligible.eligibleAt,
+      });
     }
-    const verified =
-      (await db.$count(
-        lead,
-        and(eq(lead.vendorId, v.id), eq(lead.weddingId, ctx.wedding.id), sql`${lead.status} in ('booked', 'completed')`),
-      )) > 0;
+    const verified = context === 'worked';
     const values = {
       rating: b.rating,
       ratingProfessionalism: b.ratingProfessionalism ?? null,
@@ -215,6 +262,7 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
       ratingValue: b.ratingValue ?? null,
       body: b.body,
       verified,
+      context,
     };
     await db
       .insert(review)

@@ -9,6 +9,7 @@ import { useUnreadCount } from '@/lib/unread';
 import { colors, fonts, space } from '@/theme/tokens';
 
 import { CountBadge } from './CountBadge';
+import { GuideTarget } from './GuideTarget';
 import { Logo } from './Logo';
 import { SignOutButton } from './SignOut';
 import { Text } from './Text';
@@ -54,6 +55,7 @@ const VENDOR_TABS: Tab[] = [
         '/vendor/faq',
         '/vendor/finance',
         '/vendor/document',
+        '/vendor/documents',
         '/vendor/stats',
         '/v',
       ]),
@@ -123,22 +125,23 @@ function BottomBar({ tabs, path }: { tabs: Tab[]; path: string }) {
           const color = active ? colors.accent : colors.inkMuted;
           const badge = t.unreadBadge ? unread : 0;
           return (
-            <Pressable
-              key={t.href}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={badge ? `${t.title}, ${badge} חדשות` : t.title}
-              onPress={() => {
-                if (path !== t.href) router.navigate(t.href as Href);
-              }}
-              style={styles.tab}>
-              <View style={styles.iconWrap}>
-                {active ? <View style={styles.marker} /> : null}
-                <Feather name={t.icon} size={21} color={color} />
-                <CountBadge count={badge} style={styles.badge} />
-              </View>
-              <Text style={[styles.label, { color }]}>{t.title}</Text>
-            </Pressable>
+            <GuideTarget key={t.href} id={`tab:${t.href}`} style={styles.tabSlot}>
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={badge ? `${t.title}, ${badge} חדשות` : t.title}
+                onPress={() => {
+                  if (path !== t.href) router.navigate(t.href as Href);
+                }}
+                style={styles.tab}>
+                <View style={styles.iconWrap}>
+                  {active ? <View style={styles.marker} /> : null}
+                  <Feather name={t.icon} size={21} color={color} />
+                  <CountBadge count={badge} style={styles.badge} />
+                </View>
+                <Text style={[styles.label, { color }]}>{t.title}</Text>
+              </Pressable>
+            </GuideTarget>
           );
         })}
       </View>
@@ -161,6 +164,7 @@ const styles = StyleSheet.create({
   },
   bottomBar: { backgroundColor: colors.surface, boxShadow: '0 -4px 24px rgba(60, 30, 20, 0.07)', zIndex: 5 },
   bottomInner: { width: '100%', maxWidth: 720, alignSelf: 'center', height: 66, flexDirection: 'row' },
+  tabSlot: { flex: 1 },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, paddingTop: 6 },
   iconWrap: { alignItems: 'center', justifyContent: 'center', width: 44, height: 28 },
   marker: { position: 'absolute', top: -12, width: 22, height: 3, borderRadius: 2, backgroundColor: colors.accent },

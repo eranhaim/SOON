@@ -15,6 +15,7 @@ import { db } from '../db';
 import { adminAction, category, user, vendor } from '../db/schema';
 import { parseBody, requireAdmin } from '../session';
 import { resetVendors } from '../services/admin-reset';
+import { vendorCategoryLabelSql } from '../services/vendor-cards';
 import { loadVendor } from './vendors';
 
 /** Allowed moderation transitions: action → (from statuses, to status). */
@@ -80,7 +81,7 @@ export async function adminRoutes(app: FastifyInstance) {
           id: vendor.id,
           slug: vendor.slug,
           businessName: vendor.businessName,
-          categoryLabel: category.labelHe,
+          categoryLabel: vendorCategoryLabelSql,
           status: vendor.status,
           coverUrl: vendor.coverUrl,
           ownerEmail: user.email,

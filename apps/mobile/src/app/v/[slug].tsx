@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import type { VendorPublicDTO } from '@soon/shared';
@@ -23,9 +23,12 @@ import { atEnd, atStart, colors, space } from '@/theme/tokens';
  * /couple/vendors/<vendor id> (that route renders this screen), so the bars stay and the address is stable.
  * Couples act on it (save, message, availability, quote, match call, review); visitors are sent
  * to sign up as a couple and come back here. With ?preview=1 it is the vendor's own preview (spec §9).
+ * With ?chat=1 (the vendor's "link to chat with us", e.g. in an Instagram bio) the message box opens
+ * for a couple; a visitor signs up first and comes back to it.
  */
 export default function VendorPublic() {
-  const { slug, id, preview } = useLocalSearchParams<{ slug?: string; id?: string; preview?: string }>();
+  const { slug, id, preview, chat } = useLocalSearchParams<{ slug?: string; id?: string; preview?: string; chat?: string }>();
+  const wantsChat = chat === '1' && !preview;
   /** The server finds the vendor by id or by slug. */
   const key = id ?? slug ?? '';
   const [vendor, setVendor] = useState<VendorPublicDTO | null>(null);
@@ -37,6 +40,7 @@ export default function VendorPublic() {
   const [inquiry, setInquiry] = useState<InquiryKind | null>(null);
   const [callOpen, setCallOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const chatOpened = useRef(false);
 
   const fetchVendor = useCallback(() => api<VendorPublicDTO>(`/api/vendors/${encodeURIComponent(key)}`), [key]);
   const failState = (err: unknown) => (err instanceof ApiError && err.status === 404 ? 'missing' : 'error');
@@ -62,6 +66,13 @@ export default function VendorPublic() {
     };
   }, [fetchVendor]);
 
+  // ?chat=1: a couple lands straight in the message box (once).
+  useEffect(() => {
+    if (!wantsChat || chatOpened.current || state !== 'ok' || sessionPending || role !== 'couple') return;
+    chatOpened.current = true;
+    setInquiry('message');
+  }, [wantsChat, state, sessionPending, role]);
+
   if (state === 'loading') return <Loading />;
   if (state !== 'ok' || !vendor) {
     return (
@@ -75,15 +86,18 @@ export default function VendorPublic() {
   }
 
   const isCouple = role === 'couple';
-  /** Visitors sign up as a couple, then return to this page. */
-  const joinFirst = () =>
-    router.push({ pathname: '/sign-in', params: { role: 'couple', mode: 'signup', next: `/v/${vendor.slug}` } } as unknown as Href);
+  /** Visitors sign up as a couple, then return to this page (with `chatAfter`, to the message box). */
+  const joinFirst = (chatAfter = wantsChat) =>
+    router.push({
+      pathname: '/sign-in',
+      params: { role: 'couple', mode: 'signup', next: `/v/${vendor.slug}${chatAfter ? '?chat=1' : ''}` },
+    } as unknown as Href);
 
-  function couple(fn: () => void) {
+  function couple(fn: () => void, chatAfter = wantsChat) {
     return () => {
       if (sessionPending) return;
       if (isCouple) return fn();
-      if (!role) return joinFirst();
+      if (!role) return joinFirst(chatAfter);
       notify('לזוגות בלבד', 'פנייה לספקים זמינה מחשבון של זוג.');
     };
   }
@@ -91,10 +105,13 @@ export default function VendorPublic() {
   const onAction = preview
     ? undefined
     : (action: 'save' | InquiryKind) =>
-        couple(() => {
-          if (action === 'save') toggleSave(vendor.id, !savedIds.has(vendor.id));
-          else setInquiry(action);
-        })();
+        couple(
+          () => {
+            if (action === 'save') toggleSave(vendor.id, !savedIds.has(vendor.id));
+            else setInquiry(action);
+          },
+          wantsChat || action === 'message',
+        )();
 
   /** A couple who may not review yet picks a way to contact the vendor from the review sheet. */
   const contactFromReview = (via: ContactVia) => {
@@ -113,6 +130,17 @@ export default function VendorPublic() {
           </Text>
         </View>
       ) : null}
+      {wantsChat && !role && !sessionPending ? (
+        <View style={{ backgroundColor: colors.accentSoft, padding: space.md, gap: space.sm }}>
+          <Text variant="label" align="center">
+            {`רוצים לכתוב ל־${vendor.businessName}?`}
+          </Text>
+          <Text variant="caption" color={colors.inkSoft} align="center">
+            הצטרפו ל־SOON בחינם, ותחזרו לכאן עם חלון ההודעה מוכן.
+          </Text>
+          <Button size="sm" icon="message-circle" label="הרשמה ושליחת הודעה" onPress={() => joinFirst(true)} />
+        </View>
+      ) : null}
       <View>
         <VendorPage
           vendor={vendor}
@@ -129,7 +157,7 @@ export default function VendorPublic() {
                 <Text variant="bodySmall" color={colors.inkSoft} align="center">
                   שלחו הודעה, בדקו זמינות וקבעו שיחת התאמה עם כל הספקים במקום אחד.
                 </Text>
-                <Button label="הרשמה חינם" onPress={joinFirst} />
+                <Button label="הרשמה חינם" onPress={() => joinFirst()} />
               </View>
             ) : null
           }
@@ -149,7 +177,16 @@ export default function VendorPublic() {
 
       <InquirySheet vendor={vendor} kind={inquiry} weddingDate={wedding.data?.wedding?.weddingDate ?? null} onClose={() => setInquiry(null)} />
       <MatchCallSheet vendor={vendor} visible={callOpen} onClose={() => setCallOpen(false)} />
-      <ReviewSheet vendor={vendor} visible={reviewOpen} onClose={() => setReviewOpen(false)} onContact={contactFromReview} />
+      <ReviewSheet
+        vendor={vendor}
+        visible={reviewOpen}
+        onClose={() => {
+          setReviewOpen(false);
+          // Refresh the rating in the header after a review was published.
+          fetchVendor().then(setVendor, () => undefined);
+        }}
+        onContact={contactFromReview}
+      />
     </Screen>
   );
 }

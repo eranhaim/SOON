@@ -10,7 +10,7 @@ import { Button } from '@/components/Button';
 import { CheckRow } from '@/components/contracts/CheckRow';
 import { DocumentView } from '@/components/contracts/DocumentView';
 import { SignaturePad } from '@/components/contracts/SignaturePad';
-import { ContractStatusPill, LegalNote } from '@/components/contracts/StatusPill';
+import { ContractStatusPill } from '@/components/contracts/StatusPill';
 import { Logo } from '@/components/Logo';
 import { Loading, Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
@@ -19,6 +19,7 @@ import { api, ApiError, errorMessage } from '@/lib/api';
 import { API_URL } from '@/lib/config';
 import { formatDateTime } from '@/lib/dates';
 import { keys, useApiQuery } from '@/lib/query';
+import { useSessionUser } from '@/lib/session';
 import { colors, fonts, radius, space } from '@/theme/tokens';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -37,12 +38,13 @@ export default function SignContract() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const c = q.data;
+  const session = useSessionUser();
 
-  // The first load fills the name.
+  // The first load fills the name: the signed-in partner's own name, else the name on the contract.
   const [filled, setFilled] = useState(false);
-  if (c && !filled) {
+  if (c && !session.isPending && !filled) {
     setFilled(true);
-    if (!name) setName(c.clientName);
+    if (!name) setName(session.role === 'couple' && session.user?.name ? session.user.name : c.clientName);
   }
 
   if (q.isError) {
@@ -122,6 +124,7 @@ export default function SignContract() {
       <DocumentView
         body={c.body}
         values={fields}
+        lines
         signatures={{ vendor: c.vendorSignature, vendorName: c.vendor.businessName, client: c.signer?.signature ?? sig, clientName: c.signer?.name ?? (name || undefined) }}
       />
 
@@ -144,7 +147,7 @@ export default function SignContract() {
           ))}
           <SignaturePad onChange={setSig} />
           <CheckRow checked={agree} onChange={setAgree} testID="agree">
-            קראתי את החוזה ואני מסכים/ה לתנאיו. ידוע לי שהחתימה כאן מתועדת עם השם, תעודת הזהות, השעה וכתובת ה-IP.
+            קראתי את ההסכם ואני מסכים/ה לתנאיו. ידוע לי שחתימתי כאן מחייבת כחתימה בכתב ידי.
           </CheckRow>
           {error ? (
             <Text variant="bodySmall" color={colors.danger}>
@@ -161,7 +164,6 @@ export default function SignContract() {
           <Button label="שאלה לנותן השירות" icon="phone" variant="ghost" size="sm" style={{ flex: 1 }} onPress={() => void Linking.openURL(`tel:${c.vendor.phone}`)} />
         ) : null}
       </View>
-      <LegalNote />
       <View style={styles.foot}>
         <Logo variant="symbol" size={18} />
         <Text variant="caption" color={colors.inkMuted} style={{ fontFamily: fonts.bodyMedium }}>

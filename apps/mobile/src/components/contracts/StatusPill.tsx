@@ -1,3 +1,4 @@
+import Feather from '@expo/vector-icons/Feather';
 import { StyleSheet, View } from 'react-native';
 
 import { CONTRACT_STATUS_LABELS, LEGAL_DISCLAIMER, type ContractStatus } from '@soon/shared';
@@ -24,11 +25,12 @@ export function ContractStatusPill({ status }: { status: ContractStatus }) {
   );
 }
 
-/** "Not legal advice; the signature is documented but not a certified e-signature." */
+/** One quiet line: the final wording is the business's responsibility. */
 export function LegalNote() {
   return (
     <View style={styles.note}>
-      <Text variant="caption" color={colors.inkSoft}>
+      <Feather name="info" size={13} color={colors.inkMuted} />
+      <Text variant="caption" color={colors.inkMuted} style={{ flex: 1 }}>
         {LEGAL_DISCLAIMER}
       </Text>
     </View>
@@ -37,5 +39,5 @@ export function LegalNote() {
 
 const styles = StyleSheet.create({
   pill: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 3, borderRadius: radius.pill },
-  note: { padding: space.md, borderRadius: radius.sm, backgroundColor: colors.offWhite },
+  note: { flexDirection: 'row', alignItems: 'center', gap: space.xs + 2, paddingHorizontal: space.xs },
 });

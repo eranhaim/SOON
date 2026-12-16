@@ -9,13 +9,14 @@
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
+import { z } from 'zod';
 
 import { db } from '../db';
-import { availabilityEntry, lead, vendor, vendorGoogleCalendar, wedding } from '../db/schema';
-import { env } from '../env';
-import { requireOwnVendor } from '../session';
+import { account, availabilityEntry, lead, vendor, vendorGoogleCalendar, wedding } from '../db/schema';
+import { env, isDev } from '../env';
+import { parseBody, requireOwnVendor } from '../session';
 
 const PUBLIC_URL = env.BETTER_AUTH_URL.replace(/\/$/, '');
 const REDIRECT_URI = `${PUBLIC_URL}/api/google-calendar/callback`;
@@ -25,13 +26,53 @@ const API = 'https://www.googleapis.com/calendar/v3';
 export const googleCalendarEnabled = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 
 const sign = (v: string) => createHmac('sha256', env.BETTER_AUTH_SECRET).update(`gcal:${v}`).digest('base64url').slice(0, 32);
-function verifyState(state: string | undefined): string | null {
-  const [vendorId, ts, sig] = (state ?? '').split('.');
-  if (!vendorId || !ts || !sig) return null;
-  const expected = Buffer.from(sign(`${vendorId}.${ts}`));
+
+/** OAuth `state`: who connects, when, whether consent was forced, and where the app wants to land. */
+type ConnectState = { v: string; t: number; c?: 1; r?: string };
+function makeState(s: ConnectState) {
+  const raw = Buffer.from(JSON.stringify(s)).toString('base64url');
+  return `${raw}.${sign(raw)}`;
+}
+function verifyState(state: string | undefined): ConnectState | null {
+  const [raw, sig] = (state ?? '').split('.');
+  if (!raw || !sig) return null;
+  const expected = Buffer.from(sign(raw));
   if (expected.length !== Buffer.from(sig).length || !timingSafeEqual(expected, Buffer.from(sig))) return null;
-  if (Date.now() - Number(ts) > 15 * 60_000) return null;
-  return vendorId;
+  try {
+    const s = JSON.parse(Buffer.from(raw, 'base64url').toString()) as ConnectState;
+    if (typeof s.v !== 'string' || typeof s.t !== 'number' || Date.now() - s.t > 15 * 60_000) return null;
+    return s;
+  } catch {
+    return null;
+  }
+}
+
+/** Only the app's own deep links may be a return address (no open redirect). */
+const APP_RETURN = isDev ? /^(soon|exp):\/\/[^\s?#]*$/ : /^soon:\/\/[^\s?#]*$/;
+
+function emailOfIdToken(idToken: string | null | undefined): string | null {
+  if (!idToken) return null;
+  try {
+    return (JSON.parse(Buffer.from(idToken.split('.')[1]!, 'base64url').toString()) as { email?: string }).email ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function consentUrl(state: ConnectState, loginHint: string | null | undefined) {
+  return `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID!,
+    redirect_uri: REDIRECT_URI,
+    response_type: 'code',
+    scope: SCOPE,
+    access_type: 'offline',
+    include_granted_scopes: 'true',
+    // Google gives a refresh token only on its consent screen. Force it only when none is stored,
+    // so a reconnect, or a vendor who signed in with Google, is one tap on their own account.
+    ...(state.c ? { prompt: 'consent' } : {}),
+    ...(loginHint ? { login_hint: loginHint } : {}),
+    state: makeState(state),
+  })}`;
 }
 
 async function tokenRequest(params: Record<string, string>) {
@@ -130,46 +171,94 @@ export async function googleCalendarRoutes(app: FastifyInstance) {
     const ctx = await requireOwnVendor(request, reply);
     if (!ctx) return;
     const [row] = await db.select().from(vendorGoogleCalendar).where(eq(vendorGoogleCalendar.vendorId, ctx.vendor.id));
-    return { available: googleCalendarEnabled, connected: Boolean(row), email: row?.googleEmail ?? null, lastError: row?.lastError ?? null };
+    // Before connecting: the Google account they signed in with, so the app can name it.
+    const [google] = row
+      ? []
+      : await db
+          .select({ idToken: account.idToken })
+          .from(account)
+          .where(and(eq(account.userId, ctx.user.id), eq(account.providerId, 'google')))
+          .limit(1);
+    return {
+      available: googleCalendarEnabled,
+      connected: Boolean(row),
+      email: row?.googleEmail ?? emailOfIdToken(google?.idToken) ?? null,
+      lastError: row?.lastError ?? null,
+    };
   });
 
-  /** Start: the Google consent page URL (the app opens it). */
+  /**
+   * Start: the Google page URL (the app opens it). One tap when possible: the vendor's Google
+   * account is hinted (the one connected before, the one they signed in with, or their email).
+   * `returnTo` (native app only): a soon:// deep link to land on after Google.
+   */
   app.post('/api/vendors/me/google-calendar/connect', async (request, reply) => {
     const ctx = await requireOwnVendor(request, reply);
     if (!ctx) return;
+    const body = await parseBody(z.object({ returnTo: z.string().max(200).optional() }), request.body ?? {}, reply);
+    if (!body) return;
     if (!googleCalendarEnabled) return reply.status(503).send({ error: 'החיבור ל־Google עוד לא הוגדר' });
-    const raw = `${ctx.vendor.id}.${Date.now()}`;
-    const url = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
-      client_id: env.GOOGLE_CLIENT_ID!,
-      redirect_uri: REDIRECT_URI,
-      response_type: 'code',
-      scope: SCOPE,
-      access_type: 'offline',
-      prompt: 'consent',
-      state: `${raw}.${sign(raw)}`,
-    })}`;
-    return { url };
+    const [stored] = await db
+      .select({ email: vendorGoogleCalendar.googleEmail })
+      .from(vendorGoogleCalendar)
+      .where(eq(vendorGoogleCalendar.vendorId, ctx.vendor.id));
+    const [google] = await db
+      .select({ sub: account.accountId, idToken: account.idToken })
+      .from(account)
+      .where(and(eq(account.userId, ctx.user.id), eq(account.providerId, 'google')))
+      .limit(1);
+    const googleEmail = stored?.email ?? emailOfIdToken(google?.idToken);
+    const returnTo = body.returnTo && APP_RETURN.test(body.returnTo) ? body.returnTo : undefined;
+    const state: ConnectState = { v: ctx.vendor.id, t: Date.now(), ...(stored ? {} : { c: 1 as const }), ...(returnTo ? { r: returnTo } : {}) };
+    return { url: consentUrl(state, googleEmail ?? google?.sub ?? ctx.user.email), email: googleEmail ?? null };
   });
 
-  /** Google sends the vendor back here: save the token, create the SOON calendar, push all entries. */
+  /** Google sends the vendor back here: save the token, find or create the SOON calendar, push all entries. */
   app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/api/google-calendar/callback', async (request, reply) => {
-    const vendorId = verifyState(request.query.state);
-    const back = (status: string) => reply.redirect(`${PUBLIC_URL}/vendor/calendar?google=${status}`);
-    if (!vendorId || !request.query.code || request.query.error) return back('cancelled');
+    const state = verifyState(request.query.state);
+    const back = (status: string) =>
+      reply.redirect(state?.r ? `${state.r}?google=${status}` : `${PUBLIC_URL}/vendor/calendar?google=${status}`);
+    if (!state || !request.query.code || request.query.error) return back('cancelled');
+    const vendorId = state.v;
     try {
       const tokens = await tokenRequest({ grant_type: 'authorization_code', code: request.query.code, redirect_uri: REDIRECT_URI });
-      if (!tokens.refresh_token) throw new Error('no refresh token');
-      const email = tokens.id_token ? (JSON.parse(Buffer.from(tokens.id_token.split('.')[1]!, 'base64url').toString()) as { email?: string }).email : undefined;
-      const [v] = await db.select({ name: vendor.businessName }).from(vendor).where(eq(vendor.id, vendorId));
-      const res = await gapi(tokens.access_token!, 'POST', '/calendars', { summary: `SOON · ${v?.name ?? 'יומן העסק'}`, timeZone: 'Asia/Jerusalem' });
-      const cal = (await res.json()) as { id?: string };
-      if (!res.ok || !cal.id) throw new Error(`create calendar ${res.status}`);
+      const email = emailOfIdToken(tokens.id_token);
+      const [stored] = await db.select().from(vendorGoogleCalendar).where(eq(vendorGoogleCalendar.vendorId, vendorId));
+      let refreshToken = tokens.refresh_token;
+      if (!refreshToken && stored) {
+        // Reconnect without the consent screen: keep the stored token if Google still honours it.
+        const alive = await tokenRequest({ grant_type: 'refresh_token', refresh_token: stored.refreshToken }).then(
+          () => true,
+          () => false,
+        );
+        if (alive) refreshToken = stored.refreshToken;
+      }
+      if (!refreshToken) {
+        // No usable token: one more pass, this time with the consent screen.
+        if (state.c) throw new Error('no refresh token');
+        return reply.redirect(consentUrl({ ...state, t: Date.now(), c: 1 }, email ?? stored?.googleEmail));
+      }
+
+      // Reuse the SOON calendar while it exists (a reconnect must not add a second one).
+      let calendarId: string | null = null;
+      if (stored?.calendarId) {
+        const res = await gapi(tokens.access_token!, 'GET', `/calendars/${encodeURIComponent(stored.calendarId)}`);
+        if (res.ok) calendarId = stored.calendarId;
+      }
+      if (!calendarId) {
+        const [v] = await db.select({ name: vendor.businessName }).from(vendor).where(eq(vendor.id, vendorId));
+        const res = await gapi(tokens.access_token!, 'POST', '/calendars', { summary: `SOON · ${v?.name ?? 'יומן העסק'}`, timeZone: 'Asia/Jerusalem' });
+        const cal = (await res.json()) as { id?: string };
+        if (!res.ok || !cal.id) throw new Error(`create calendar ${res.status}`);
+        calendarId = cal.id;
+      }
+      const googleEmail = email ?? stored?.googleEmail ?? null;
       await db
         .insert(vendorGoogleCalendar)
-        .values({ vendorId, refreshToken: tokens.refresh_token, calendarId: cal.id, googleEmail: email ?? null })
+        .values({ vendorId, refreshToken, calendarId, googleEmail })
         .onConflictDoUpdate({
           target: vendorGoogleCalendar.vendorId,
-          set: { refreshToken: tokens.refresh_token, calendarId: cal.id, googleEmail: email ?? null, connectedAt: new Date(), lastError: null },
+          set: { refreshToken, calendarId, googleEmail, connectedAt: new Date(), lastError: null },
         });
       void syncAll(vendorId, request.log).catch((err) => request.log.error({ err, vendorId }, 'google calendar first sync failed'));
       return back('connected');

@@ -158,7 +158,16 @@ export default function Thread() {
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView ref={scroll} contentContainerStyle={styles.messages} showsVerticalScrollIndicator={false}>
-          {d.messages.map((m) => (
+          {d.messages.map((m) =>
+            m.system ? (
+              // Automatic notice (e.g. the couple changed the wedding date): a quiet line, not a bubble.
+              <View key={m.id} style={styles.systemRow} accessibilityRole="text">
+                <Feather name="info" size={13} color={colors.inkSoft} />
+                <Text variant="caption" color={colors.inkSoft} align="center" style={{ flexShrink: 1 }}>
+                  {`${m.body ?? ''} · ${formatTime(m.createdAt)}`}
+                </Text>
+              </View>
+            ) : (
             <View key={m.id} style={[styles.bubbleRow, m.mine ? styles.rowMine : styles.rowTheirs]}>
               <View style={[styles.bubble, m.mine ? styles.mine : styles.theirs]}>
                 <Text variant="body" color={m.mine ? colors.inverse : colors.ink}>
@@ -199,7 +208,8 @@ export default function Thread() {
                 </Text>
               </View>
             </View>
-          ))}
+            ),
+          )}
         </ScrollView>
 
         <View style={styles.composer}>
@@ -271,6 +281,18 @@ const styles = StyleSheet.create({
   },
   messages: { padding: space.lg, gap: space.sm, maxWidth: 720, width: '100%', alignSelf: 'center' },
   bubbleRow: { flexDirection: 'row' },
+  systemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 6,
+    maxWidth: '90%',
+    marginVertical: space.xs,
+    paddingHorizontal: space.md,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.offWhite,
+  },
   // RTL: my messages sit at the start (right) side.
   rowMine: { justifyContent: 'flex-start' },
   rowTheirs: { justifyContent: 'flex-end' },

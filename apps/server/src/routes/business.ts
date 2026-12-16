@@ -12,14 +12,10 @@ import {
   addDays,
   CLOSED_LEAD_STATUSES,
   DEFAULT_VENDOR_SETTINGS,
-  documentInputSchema,
-  expenseInputSchema,
   isIsoDate,
   PLANS,
   todayIso,
   vendorSettingsSchema,
-  type ClientDocumentDTO,
-  type ExpenseDTO,
   type FinanceDTO,
   type FinancePayment,
   type ReviewDTO,
@@ -30,11 +26,15 @@ import {
 } from '@soon/shared';
 
 import { db } from '../db';
-import { availabilityEntry, clientDocument, lead, leadPayment, review, savedVendor, vendor, vendorExpense, vendorStatDaily, wedding } from '../db/schema';
+import { availabilityEntry, lead, leadPayment, review, savedVendor, vendor, vendorExpense, vendorStatDaily, wedding } from '../db/schema';
 import { env } from '../env';
-import { badRequest, isUniqueViolation, isUuid, notFound } from '../http';
+import { notFound } from '../http';
 import { parseBody, requireOwnVendor } from '../session';
-import { icsEscape, icsTime, listEntries } from './crm';
+import { icsDocument, icsEvent, icsText, icsUtc } from '../services/ics';
+import { mailAvailable } from '../services/mailer';
+import { accountEmailOf } from '../services/vendor-documents';
+import { listEntries } from './crm';
+import { documentRoutes } from './documents';
 
 type VendorRow = typeof vendor.$inferSelect;
 
@@ -67,6 +67,8 @@ async function accountOf(v: VendorRow): Promise<VendorAccountDTO> {
     taxId: v.taxId,
     businessAddress: v.businessAddress,
     calendarFeedUrl: feedUrl(await ensureCalendarToken(v)),
+    accountEmail: await accountEmailOf(v),
+    mailAvailable,
   };
 }
 
@@ -191,32 +193,6 @@ async function loadFinance(vendorId: string, from: string, to: string): Promise<
   };
 }
 
-const toExpense = (r: typeof vendorExpense.$inferSelect): ExpenseDTO => ({
-  id: r.id,
-  title: r.title,
-  amountAgorot: r.amountAgorot,
-  spentOn: r.spentOn,
-  category: r.category as ExpenseDTO['category'],
-  receiptUrl: r.receiptUrl,
-  note: r.note,
-});
-
-const toDocument = (r: typeof clientDocument.$inferSelect, v: VendorRow): ClientDocumentDTO => ({
-  id: r.id,
-  kind: r.kind as ClientDocumentDTO['kind'],
-  number: r.number,
-  issuedOn: r.issuedOn,
-  leadId: r.leadId,
-  clientName: r.clientName,
-  clientPhone: r.clientPhone,
-  clientEmail: r.clientEmail,
-  description: r.description,
-  amountAgorot: r.amountAgorot,
-  paymentMethod: r.paymentMethod as ClientDocumentDTO['paymentMethod'],
-  issuer: { businessName: v.businessName, taxId: v.taxId, address: v.businessAddress, phone: v.phone, email: v.email },
-  createdAt: r.createdAt.toISOString(),
-});
-
 function period(q: { from?: string; to?: string }) {
   const today = todayIso();
   const from = isIsoDate(q.from) ? q.from : `${today.slice(0, 4)}-01-01`;
@@ -237,6 +213,7 @@ export async function businessRoutes(app: FastifyInstance) {
         author: sql<string>`${wedding.partner1Name} || ' ו' || ${wedding.partner2Name}`,
         weddingDate: wedding.weddingDate,
         verified: review.verified,
+        context: review.context,
         vendorReply: review.vendorReply,
         createdAt: review.createdAt,
       })
@@ -264,126 +241,8 @@ export async function businessRoutes(app: FastifyInstance) {
     return loadFinance(ctx.vendor.id, from, to);
   });
 
-  // ----- expenses -----
-  app.get<{ Querystring: { from?: string; to?: string } }>('/api/vendors/me/expenses', async (request, reply) => {
-    const ctx = await requireOwnVendor(request, reply);
-    if (!ctx) return;
-    const { from, to } = period(request.query);
-    const rows = await db
-      .select()
-      .from(vendorExpense)
-      .where(and(eq(vendorExpense.vendorId, ctx.vendor.id), gte(vendorExpense.spentOn, from), lte(vendorExpense.spentOn, to)))
-      .orderBy(desc(vendorExpense.spentOn), desc(vendorExpense.createdAt));
-    return rows.map(toExpense);
-  });
-
-  app.post('/api/vendors/me/expenses', async (request, reply) => {
-    const ctx = await requireOwnVendor(request, reply);
-    if (!ctx) return;
-    const b = await parseBody(expenseInputSchema, request.body, reply);
-    if (!b) return;
-    const [row] = await db
-      .insert(vendorExpense)
-      .values({
-        vendorId: ctx.vendor.id,
-        title: b.title,
-        amountAgorot: b.amount,
-        spentOn: b.spentOn,
-        category: b.category,
-        receiptUrl: b.receiptUrl ?? null,
-        note: b.note ?? null,
-      })
-      .returning();
-    return reply.status(201).send(toExpense(row!));
-  });
-
-  app.patch<{ Params: { id: string } }>('/api/vendors/me/expenses/:id', async (request, reply) => {
-    const ctx = await requireOwnVendor(request, reply);
-    if (!ctx) return;
-    if (!isUuid(request.params.id)) return notFound(reply);
-    const b = await parseBody(expenseInputSchema.partial(), request.body, reply);
-    if (!b) return;
-    const set: Partial<typeof vendorExpense.$inferInsert> = {};
-    if (b.title !== undefined) set.title = b.title;
-    if (b.amount !== undefined) set.amountAgorot = b.amount;
-    if (b.spentOn !== undefined) set.spentOn = b.spentOn;
-    if (b.category !== undefined) set.category = b.category;
-    if (b.receiptUrl !== undefined) set.receiptUrl = b.receiptUrl;
-    if (b.note !== undefined) set.note = b.note;
-    const [row] = await db
-      .update(vendorExpense)
-      .set(set)
-      .where(and(eq(vendorExpense.id, request.params.id), eq(vendorExpense.vendorId, ctx.vendor.id)))
-      .returning();
-    return row ? toExpense(row) : notFound(reply);
-  });
-
-  app.delete<{ Params: { id: string } }>('/api/vendors/me/expenses/:id', async (request, reply) => {
-    const ctx = await requireOwnVendor(request, reply);
-    if (!ctx) return;
-    if (!isUuid(request.params.id)) return notFound(reply);
-    await db.delete(vendorExpense).where(and(eq(vendorExpense.id, request.params.id), eq(vendorExpense.vendorId, ctx.vendor.id)));
-    return { ok: true };
-  });
-
-  // ----- client documents (income side) -----
-  app.get('/api/vendors/me/documents', async (request, reply) => {
-    const ctx = await requireOwnVendor(request, reply);
-    if (!ctx) return;
-    const rows = await db
-      .select()
-      .from(clientDocument)
-      .where(eq(clientDocument.vendorId, ctx.vendor.id))
-      .orderBy(desc(clientDocument.issuedOn), desc(clientDocument.number));
-    return rows.map((r) => toDocument(r, ctx.vendor));
-  });
-
-  app.get<{ Params: { id: string } }>('/api/vendors/me/documents/:id', async (request, reply) => {
-    const ctx = await requireOwnVendor(request, reply);
-    if (!ctx) return;
-    if (!isUuid(request.params.id)) return notFound(reply);
-    const [row] = await db
-      .select()
-      .from(clientDocument)
-      .where(and(eq(clientDocument.id, request.params.id), eq(clientDocument.vendorId, ctx.vendor.id)));
-    return row ? toDocument(row, ctx.vendor) : notFound(reply);
-  });
-
-  /** Issue a document. Numbers run per vendor and kind; never edited afterwards. */
-  app.post('/api/vendors/me/documents', async (request, reply) => {
-    const ctx = await requireOwnVendor(request, reply);
-    if (!ctx) return;
-    const b = await parseBody(documentInputSchema, request.body, reply);
-    if (!b) return;
-    if (b.leadId) {
-      const ok = await db.$count(lead, and(eq(lead.id, b.leadId), eq(lead.vendorId, ctx.vendor.id)));
-      if (!ok) return badRequest(reply, 'Unknown client', 'leadId');
-    }
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const [row] = await db
-          .insert(clientDocument)
-          .values({
-            vendorId: ctx.vendor.id,
-            kind: b.kind,
-            number: sql`coalesce((select max(cd.number) from client_document cd where cd.vendor_id = ${ctx.vendor.id} and cd.kind = ${b.kind}), 0) + 1`,
-            issuedOn: b.issuedOn,
-            leadId: b.leadId ?? null,
-            clientName: b.clientName,
-            clientPhone: b.clientPhone ?? null,
-            clientEmail: b.clientEmail ?? null,
-            description: b.description,
-            amountAgorot: b.amount,
-            paymentMethod: b.paymentMethod ?? null,
-          })
-          .returning();
-        return reply.status(201).send(toDocument(row!, ctx.vendor));
-      } catch (err) {
-        if (!isUniqueViolation(err)) throw err; // two documents at once: take the next number
-      }
-    }
-    return reply.status(409).send({ error: 'נסו שוב' });
-  });
+  // ----- expenses and client documents: see ./documents -----
+  await documentRoutes(app);
 
   // ----- account: plan, settings, invoice details, calendar feed -----
   app.get('/api/vendors/me/account', async (request, reply) => {
@@ -401,7 +260,11 @@ export async function businessRoutes(app: FastifyInstance) {
     const settings: VendorSettings = {
       ...current,
       ...(b.autoLeadFromInquiry !== undefined ? { autoLeadFromInquiry: b.autoLeadFromInquiry } : {}),
-      ...(b.language ? { language: b.language } : {}),
+      ...(b.receiptNudges !== undefined ? { receiptNudges: b.receiptNudges } : {}),
+      ...(b.language ?{ language: b.language } : {}),
+      ...(b.accountantEmail !== undefined ? { accountantEmail: b.accountantEmail || null } : {}),
+      ...(b.documentsEmail !== undefined ? { documentsEmail: b.documentsEmail || null } : {}),
+      ...(b.autoSendToAccountant !== undefined ? { autoSendToAccountant: b.autoSendToAccountant } : {}),
       ...(b.matchCalls ? { matchCalls: { ...b.matchCalls, days: [...new Set(b.matchCalls.days)].sort() } } : {}),
       notifications: { ...current.notifications, ...(b.notifications ?? {}) } as VendorSettings['notifications'],
     };
@@ -440,41 +303,32 @@ export async function businessRoutes(app: FastifyInstance) {
     if (!v) return notFound(reply);
     const since = new Date(Date.now() - 90 * 86_400_000);
     const entries = await listEntries(v.id, and(gte(availabilityEntry.endsAt, since), ne(availabilityEntry.status, 'available')));
-    const now = icsTime(new Date());
+    const stamp = icsUtc(new Date());
+    const calName = icsText(`SOON · ${v.businessName}`);
     const lines = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
       'PRODID:-//SOON//Vendor calendar//HE',
       'CALSCALE:GREGORIAN',
       'METHOD:PUBLISH',
-      `X-WR-CALNAME:${icsEscape(`SOON · ${v.businessName}`)}`,
+      `NAME:${calName}`,
+      `X-WR-CALNAME:${calName}`,
       'X-WR-TIMEZONE:Asia/Jerusalem',
       'REFRESH-INTERVAL;VALUE=DURATION:PT1H',
       'X-PUBLISHED-TTL:PT1H',
     ];
     for (const e of entries) {
-      const name = e.title ?? e.clientName ?? (e.status === 'unavailable' ? 'לא זמין' : 'אירוע');
+      const name = e.title ?? e.coupleNames ?? e.clientName ?? (e.status === 'unavailable' ? 'לא זמין' : 'אירוע');
       const prefix = e.status === 'pending' ? 'ממתין · ' : '';
       const description = [e.clientName, e.clientPhone, e.note].filter(Boolean).join('\n');
-      lines.push(
-        'BEGIN:VEVENT',
-        `UID:${e.id}@soon`,
-        `DTSTAMP:${now}`,
-        `DTSTART:${icsTime(new Date(e.startsAt))}`,
-        `DTEND:${icsTime(new Date(e.endsAt))}`,
-        `SUMMARY:${icsEscape(prefix + name)}`,
-        e.location ? `LOCATION:${icsEscape(e.location)}` : '',
-        description ? `DESCRIPTION:${icsEscape(description)}` : '',
-        `STATUS:${e.status === 'pending' ? 'TENTATIVE' : 'CONFIRMED'}`,
-        e.status === 'unavailable' ? 'TRANSP:OPAQUE' : '',
-        'END:VEVENT',
-      );
+      lines.push(...icsEvent(e, { stamp, summary: prefix + name, description }));
     }
     lines.push('END:VCALENDAR');
     return reply
       .header('Content-Type', 'text/calendar; charset=utf-8')
+      .header('Content-Disposition', 'inline; filename="soon.ics"')
       .header('Cache-Control', 'private, max-age=300')
-      .send(lines.filter(Boolean).join('\r\n'));
+      .send(icsDocument(lines));
   });
 }
 
