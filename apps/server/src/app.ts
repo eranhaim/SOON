@@ -49,6 +49,17 @@ export async function buildApp() {
     parseJson(request, text, done);
   });
 
+  // 5xx: log the full error, return a generic body. Drizzle's message includes the SQL text and
+  // its parameters (guest names, ids), which must never reach the client.
+  app.setErrorHandler((error: Error & { statusCode?: number; validation?: unknown }, request, reply) => {
+    const status = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
+    if (status >= 500) {
+      request.log.error(error);
+      return reply.status(status).send({ error: 'Internal Server Error' });
+    }
+    return reply.status(status).send({ error: error.message });
+  });
+
   await app.register(cors, {
     origin: env.WEB_ORIGINS,
     credentials: true,

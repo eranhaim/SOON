@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 
 import {
   coupleOnboardingSchema,
+  todayIso,
   weddingUpdateSchema,
   type RegionSlug,
   type WeddingDTO,
@@ -103,6 +104,10 @@ export async function weddingRoutes(app: FastifyInstance) {
     if (!ctx) return;
     const body = await parseBody(weddingUpdateSchema, request.body, reply);
     if (!body) return;
+    // A new date must not be in the past; an unchanged (already past) date still lets the couple edit the rest.
+    if (body.weddingDate && body.weddingDate !== ctx.wedding.weddingDate && body.weddingDate < todayIso()) {
+      return badRequest(reply, 'תאריך החתונה כבר עבר', 'weddingDate');
+    }
 
     const set: Partial<typeof wedding.$inferInsert> = {};
     if (body.partner1Name !== undefined) set.partner1Name = body.partner1Name;

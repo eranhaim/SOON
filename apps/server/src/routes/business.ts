@@ -14,6 +14,7 @@ import {
   DEFAULT_VENDOR_SETTINGS,
   documentInputSchema,
   expenseInputSchema,
+  isIsoDate,
   PLANS,
   todayIso,
   vendorSettingsSchema,
@@ -37,7 +38,6 @@ import { icsEscape, icsTime, listEntries } from './crm';
 
 type VendorRow = typeof vendor.$inferSelect;
 
-const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 /** "Client" label for a lead: the typed name, or the registered couple's names. */
 const clientNameSql = sql<string>`coalesce(${lead.clientName}, ${wedding.partner1Name} || ' ו' || ${wedding.partner2Name}, 'לקוח')`;
 
@@ -219,8 +219,8 @@ const toDocument = (r: typeof clientDocument.$inferSelect, v: VendorRow): Client
 
 function period(q: { from?: string; to?: string }) {
   const today = todayIso();
-  const from = isoDate.test(q.from ?? '') ? q.from! : `${today.slice(0, 4)}-01-01`;
-  const to = isoDate.test(q.to ?? '') ? q.to! : `${today.slice(0, 4)}-12-31`;
+  const from = isIsoDate(q.from) ? q.from : `${today.slice(0, 4)}-01-01`;
+  const to = isIsoDate(q.to) ? q.to : `${today.slice(0, 4)}-12-31`;
   return from <= to ? { from, to } : { from: to, to: from };
 }
 

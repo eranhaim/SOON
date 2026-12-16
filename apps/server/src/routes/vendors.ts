@@ -479,7 +479,7 @@ export async function vendorRoutes(app: FastifyInstance) {
    * explicitly open. Only dates, never what the vendor is doing.
    */
   app.get<{ Params: { slug: string }; Querystring: { month?: string } }>('/api/vendors/:slug/availability', async (request, reply) => {
-    const month = /^\d{4}-\d{2}$/.test(request.query.month ?? '') ? request.query.month! : todayIso().slice(0, 7);
+    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(request.query.month ?? '') ? request.query.month! : todayIso().slice(0, 7);
     const [row] = await db
       .select({ id: vendor.id })
       .from(vendor)

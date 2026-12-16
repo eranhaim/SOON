@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import {
+  isValidPhone,
   PLANS,
   PRODUCER_CATEGORY,
   shekelsToAgorot,
@@ -50,7 +51,7 @@ export default function VendorOnboarding() {
     step === 1
       ? firstName.trim().length >= 2 && businessName.trim().length >= 2 && Boolean(category)
       : step === 2
-        ? regions.length > 0 && phone.trim().length >= 9
+        ? regions.length > 0 && isValidPhone(phone.trim())
         : true;
 
   async function finish() {
@@ -121,7 +122,16 @@ export default function VendorOnboarding() {
             </Text>
             <RegionPicker value={regions} onChange={setRegions} />
           </View>
-          <TextField label="טלפון העסק" ltr value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" />
+          <TextField
+            label="טלפון העסק"
+            ltr
+            placeholder="050-1234567"
+            value={phone}
+            onChangeText={setPhone}
+            keyboardType="phone-pad"
+            autoComplete="tel"
+            error={phone.trim().length >= 9 && !isValidPhone(phone.trim()) ? 'מספר הטלפון לא תקין' : undefined}
+          />
         </>
       )}
 

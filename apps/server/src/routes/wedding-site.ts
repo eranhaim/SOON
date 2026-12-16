@@ -5,7 +5,7 @@
 import { randomInt } from 'node:crypto';
 
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import {
   blessingSchema,
@@ -27,6 +27,7 @@ import { env } from '../env';
 import { badRequest, conflict, isUniqueViolation, isUuid, notFound } from '../http';
 import { getUser, parseBody, requireWedding } from '../session';
 import { createCheckout, payments } from '../services/payments';
+import { allow } from '../services/rate-limit';
 import { storage } from '../storage';
 import { weddingScope } from './uploads';
 
@@ -163,6 +164,11 @@ async function activity(weddingId: string): Promise<SiteActivityDTO> {
   };
 }
 
+/** Public forms: at most 10 sends per visitor IP per form per site in 10 minutes (spam guard). */
+const publicFormAllowed = (request: FastifyRequest<{ Params: { slug: string } }>, form: string) =>
+  allow(`${form}:${request.params.slug}:${request.ip}`, 10, 10 * 60_000);
+const tooMany = (reply: FastifyReply) => reply.status(429).send({ error: 'יותר מדי שליחות. נסו שוב בעוד כמה דקות.' });
+
 export async function weddingSiteRoutes(app: FastifyInstance) {
   // ----- couple: templates, editor, activity -----
   app.get('/api/invitation-templates', async () => {
@@ -229,23 +235,27 @@ export async function weddingSiteRoutes(app: FastifyInstance) {
     return toPublicSiteDTO(row);
   });
 
-  /** RSVP: matches a guest by phone (or name) in the couple's list, else adds them. */
+  /** RSVP: updates the guest it can safely identify in the couple's list, else adds a new row. */
   app.post<{ Params: { slug: string } }>('/api/sites/:slug/rsvp', async (request, reply) => {
+    if (!publicFormAllowed(request, 'rsvp')) return tooMany(reply);
     const row = await siteBySlug(request.params.slug, (await getUser(request))?.id ?? null);
     if (!row || !row.s.rsvpEnabled) return notFound(reply);
     const b = await parseBody(rsvpSchema, request.body, reply);
     if (!b) return;
     const status = b.attending === 'yes' ? 'confirmed' : b.attending === 'no' ? 'declined' : 'waiting';
     const digits = (b.phone ?? '').replace(/\D/g, '');
-    // A public form can't prove who is answering, so it may only update a guest it can safely
-    // identify: the same phone, or (no phone given anywhere) an unanswered guest with the same name.
-    // Anything else becomes a new row the couple can merge. Stored phone / notes are never replaced.
-    const phoneMatch = digits.length >= 9 ? sql`regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') like ${`%${digits.slice(-9)}`}` : sql`false`;
-    const nameMatch = sql`(lower(trim(name)) = lower(${b.name}) and phone is null and responded_at is null)`;
+    // A public form can't prove who is answering, so it only updates a guest that matches on
+    // BOTH name and phone, or (no phone anywhere) an unanswered guest with the same name.
+    // A phone alone is not enough: family members share phones, and anyone who knows a guest's
+    // phone could otherwise change their answer. Anything else becomes a new row the couple can
+    // merge. Stored phone / notes are never replaced.
+    const sameName = sql`lower(regexp_replace(trim(name), '\\s+', ' ', 'g')) = lower(regexp_replace(trim(${b.name}), '\\s+', ' ', 'g'))`;
+    const phoneMatch =
+      digits.length >= 9 ? sql`regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') like ${`%${digits.slice(-9)}`}` : sql`false`;
     const [match] = await db.execute<{ id: string; phone: string | null; notes: string | null }>(sql`
-      select id, phone, notes from guest where wedding_id = ${row.w.id}
-        and (${phoneMatch} or ${nameMatch})
-      order by (${phoneMatch}) desc
+      select id, phone, notes from guest where wedding_id = ${row.w.id} and ${sameName}
+        and ((${phoneMatch}) or (phone is null and responded_at is null))
+      order by case when ${phoneMatch} then 0 else 1 end
       limit 1`).then((r) => r.rows);
     const values = {
       rsvp: status as 'confirmed' | 'declined' | 'waiting',
@@ -264,6 +274,7 @@ export async function weddingSiteRoutes(app: FastifyInstance) {
   });
 
   app.post<{ Params: { slug: string } }>('/api/sites/:slug/blessings', async (request, reply) => {
+    if (!publicFormAllowed(request, 'blessings')) return tooMany(reply);
     const row = await siteBySlug(request.params.slug, (await getUser(request))?.id ?? null);
     if (!row) return notFound(reply);
     const b = await parseBody(blessingSchema, request.body, reply);
@@ -274,6 +285,7 @@ export async function weddingSiteRoutes(app: FastifyInstance) {
 
   /** A gift: records it (pending) and returns the card payment page. SOON's fee is added on top. */
   app.post<{ Params: { slug: string } }>('/api/sites/:slug/gifts', async (request, reply) => {
+    if (!publicFormAllowed(request, 'gifts')) return tooMany(reply);
     const row = await siteBySlug(request.params.slug, (await getUser(request))?.id ?? null);
     if (!row || !row.s.giftsEnabled) return notFound(reply);
     if (!payments.available) return reply.status(503).send({ error: 'התשלומים עוד לא פעילים' });

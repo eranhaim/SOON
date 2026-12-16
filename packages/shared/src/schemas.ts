@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { VENDOR_CATEGORIES } from './categories';
+import { todayIso } from './dates';
 import { AVAILABILITY_STATUSES, CALENDAR_ENTRY_KINDS, GUEST_SIDES, LEAD_STATUSES, RSVP_STATUSES, WEDDING_EVENT_KINDS } from './enums';
 import { HANDLE_RE, HANDLE_RULES_HE, normalizeHandle } from './handle';
 import { BUDGET_CATEGORY_KEYS } from './planning';
@@ -10,12 +11,53 @@ import { REGION_SLUGS } from './regions';
  * Money is always stored and sent as integer agorot (1 ₪ = 100 agorot) to avoid
  * floating-point errors. Convert to shekels only for display.
  */
-export const agorot = z.number().int().nonnegative();
+export const agorot = z.number().int().nonnegative().max(2_000_000_000, 'הסכום גדול מדי');
 
 const categorySlug = z.enum(VENDOR_CATEGORIES.map((c) => c.slug) as [string, ...string[]]);
 const region = z.enum(REGION_SLUGS);
-const isoDate = z.iso.date(); // YYYY-MM-DD
-const phone = z.string().trim().min(9).max(20);
+/** A real calendar day as YYYY-MM-DD (rejects 2026-02-31 and the like). */
+export const isoDateSchema = z.iso.date({ error: 'תאריך לא תקין' });
+const isoDate = isoDateSchema;
+/** For query strings and other unchecked input: true for a real YYYY-MM-DD day. */
+export const isIsoDate = (v: unknown): v is string => isoDateSchema.safeParse(v).success;
+
+/** 24-hour time, HH:MM (00:00–23:59). */
+export const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const hhmmSchema = z.string().regex(HHMM_RE, 'שעה לא תקינה');
+
+/** Only http(s) links (z.url() alone also accepts javascript: and data: URLs). */
+export const httpUrl = z.url({ protocol: /^https?$/, error: 'קישור לא תקין' });
+
+/** Israeli phone: +972 or 0, then 8–9 digits. Spaces, dashes and parentheses are ignored. */
+const PHONE_RE = /^(\+972|0)\d{8,9}$/;
+const PHONE_MSG = 'מספר הטלפון לא תקין';
+export const isValidPhone = (v: string) => PHONE_RE.test(v.replace(/[\s\-()]/g, ''));
+/** Stored trimmed, as entered. */
+export const phoneSchema = z.string().trim().max(20).refine(isValidPhone, PHONE_MSG);
+const phone = phoneSchema;
+/** Optional phone: '' and null both mean "none" (stored as null). */
+export const nullablePhoneSchema = z
+  .string()
+  .trim()
+  .max(20)
+  .refine((v) => v === '' || isValidPhone(v), PHONE_MSG)
+  .nullable()
+  .optional()
+  .transform((v) => (v === '' ? null : v));
+/**
+ * Optional phone of a third party (guest, CRM client): any real number, Israeli or foreign
+ * (7–15 digits, optional +). Guest lists are imported from contacts, so the strict rule would
+ * refuse valid foreign numbers and block edits of older rows.
+ */
+const ANY_PHONE_RE = /^\+?\d{7,15}$/;
+export const nullableAnyPhoneSchema = z
+  .string()
+  .trim()
+  .max(20)
+  .refine((v) => v === '' || ANY_PHONE_RE.test(v.replace(/[\s\-().]/g, '')), PHONE_MSG)
+  .nullable()
+  .optional()
+  .transform((v) => (v === '' ? null : v));
 const coupleHandle = z
   .string()
   .transform(normalizeHandle)
@@ -26,7 +68,7 @@ export const coupleOnboardingSchema = z.object({
   partner1Name: z.string().trim().min(1).max(80),
   partner2Name: z.string().trim().min(1).max(80),
   phone: phone.optional(),
-  weddingDate: isoDate.optional(),
+  weddingDate: isoDate.refine((d) => d >= todayIso(), 'תאריך החתונה כבר עבר').optional(),
   region: region.optional(),
   venueName: z.string().trim().max(120).optional(),
   budgetTotal: agorot.optional(),
@@ -67,7 +109,7 @@ export const aboutDraftSchema = z.object({
 
 const optionalText = (max: number) => z.string().trim().max(max).nullable().optional();
 const optionalUrl = z
-  .union([z.url({ protocol: /^https?$/ }), z.literal('')])
+  .union([httpUrl, z.literal('')])
   .nullable()
   .optional()
   .transform((v) => (v === '' ? null : v));
@@ -174,8 +216,8 @@ export const vendorSearchSchema = z.object({
   category: categorySlug.optional(),
   region: region.optional(),
   date: isoDate.optional(),
-  priceMin: z.coerce.number().int().nonnegative().optional(),
-  priceMax: z.coerce.number().int().nonnegative().optional(),
+  priceMin: z.coerce.number().int().nonnegative().max(2_000_000_000).optional(),
+  priceMax: z.coerce.number().int().nonnegative().max(2_000_000_000).optional(),
   /** Query-string boolean. (z.coerce.boolean would turn the string "false" into true.) */
   onlyAvailable: queryBool,
   q: z.string().trim().max(100).optional(),
@@ -194,7 +236,7 @@ export const weddingUpdateSchema = z.object({
   venueName: z.string().trim().max(120).nullable().optional(),
   budgetTotal: agorot.nullable().optional(),
   /** Home screen background photo (https URL). */
-  coverImageUrl: z.url().max(1000).nullable().optional(),
+  coverImageUrl: httpUrl.max(1000).nullable().optional(),
   /** The signed-in partner's own phone (vendors see it in chats for WhatsApp). */
   phone: phone.nullable().optional(),
   closedCategories: z.array(categorySlug).optional(),
@@ -247,16 +289,26 @@ export const weddingPaymentInputSchema = z.object({
 });
 export const weddingPaymentUpdateSchema = weddingPaymentInputSchema.partial();
 
-export const guestInputSchema = z.object({
+/**
+ * Base fields carry no `.default()`: in zod 4 a default still fills a missing key after
+ * `.partial()`, so a PATCH of one field would reset the others. Defaults go on the create schema only.
+ */
+const guestFields = {
   name: z.string().trim().min(1).max(120),
-  side: z.enum(GUEST_SIDES).default('shared'),
-  phone: nullableText(20),
-  rsvp: z.enum(RSVP_STATUSES).default('invited'),
-  partySize: z.number().int().min(1).max(50).default(1),
+  side: z.enum(GUEST_SIDES),
+  phone: nullableAnyPhoneSchema,
+  rsvp: z.enum(RSVP_STATUSES),
+  partySize: z.number().int().min(1).max(50),
   tableLabel: nullableText(40),
   notes: nullableText(1000),
+};
+export const guestInputSchema = z.object({
+  ...guestFields,
+  side: guestFields.side.default('shared'),
+  rsvp: guestFields.rsvp.default('invited'),
+  partySize: guestFields.partySize.default(1),
 });
-export const guestUpdateSchema = guestInputSchema.partial();
+export const guestUpdateSchema = z.object(guestFields).partial();
 /** Quick add: one guest per line. */
 export const guestBulkSchema = z.object({
   names: z.array(z.string().trim().min(1).max(120)).min(1).max(500),
@@ -300,7 +352,7 @@ export const messageSendSchema = z.object({ body: z.string().trim().min(1).max(4
 
 const leadFields = {
   clientName: z.string().trim().min(1).max(120),
-  clientPhone: nullableText(20),
+  clientPhone: nullableAnyPhoneSchema,
   clientEmail: z.email().nullable().optional().or(z.literal('').transform(() => null)),
   eventDate: isoDate.nullable().optional(),
   location: nullableText(200),
@@ -361,7 +413,7 @@ export const coupleContactSchema = z.object({ weddingId: z.uuid(), message: z.st
 
 // ---------- match calls ----------
 export const callBookingSchema = z.object({ startsAt: isoDateTime, note: nullableText(500) });
-export const callbackRequestSchema = z.object({ phone: nullableText(20), note: nullableText(500) });
+export const callbackRequestSchema = z.object({ phone: nullablePhoneSchema, note: nullableText(500) });
 
 // ---------- reviews (couples) ----------
 const stars = z.number().int().min(1).max(5);
@@ -386,7 +438,7 @@ export const coupleMessageSchema = z.object({ body: z.string().trim().min(1).max
 // ---------- inspiration boards ----------
 export const boardCreateSchema = z.object({ title: z.string().trim().min(1).max(60) });
 export const boardItemCreateSchema = z.object({
-  imageUrl: z.url().max(1000),
+  imageUrl: httpUrl.max(1000),
   vendorId: z.uuid().nullable().optional(),
   note: z.string().trim().max(500).nullable().optional(),
 });

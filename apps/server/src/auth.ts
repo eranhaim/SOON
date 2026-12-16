@@ -1,5 +1,5 @@
 import { betterAuth } from 'better-auth';
-import { getSessionFromCtx } from 'better-auth/api';
+import { APIError, getSessionFromCtx } from 'better-auth/api';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { expo } from '@better-auth/expo';
 import { and, eq, lt } from 'drizzle-orm';
@@ -89,7 +89,15 @@ export const auth = betterAuth({
       create: {
         // Emails in ADMIN_EMAILS become admins on first sign-in.
         // (Existing accounts: scripts/grant-admin.ts.)
-        before: async (u) => ({ data: { ...u, role: isAdminEmail(u.email) ? 'admin' : null } }),
+        before: async (u) => {
+          // …@demo.soon is reserved for the seeded demo accounts (they may reset the demo data).
+          if (u.email.trim().toLowerCase().endsWith('@demo.soon')) {
+            throw new APIError('BAD_REQUEST', { message: 'כתובת האימייל הזו שמורה. נסו כתובת אחרת.' });
+          }
+          const name = (u.name ?? '').trim();
+          if (name.length < 2) throw new APIError('BAD_REQUEST', { message: 'נא למלא שם' });
+          return { data: { ...u, name, role: isAdminEmail(u.email) ? 'admin' : null } };
+        },
       },
     },
     account: {

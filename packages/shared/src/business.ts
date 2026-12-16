@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 
+import { hhmmSchema, httpUrl, isoDateSchema, nullableAnyPhoneSchema } from './schemas';
+
 // ---------- wedding playlist ----------
 export const PLAYLIST_STAGES = [
   { key: 'reception', label: 'קבלת פנים' },
@@ -29,7 +31,7 @@ export const songInputSchema = z.object({
   stage: z.enum(PLAYLIST_STAGE_KEYS),
   title: z.string().trim().min(1).max(160),
   artist: z.string().trim().max(160).nullable().optional(),
-  url: z.url().max(1000).nullable().optional().or(z.literal('').transform(() => null)),
+  url: httpUrl.max(1000).nullable().optional().or(z.literal('').transform(() => null)),
   note: z.string().trim().max(500).nullable().optional(),
 });
 export const songOrderSchema = z.object({ stage: z.enum(PLAYLIST_STAGE_KEYS), ids: z.array(z.uuid()).max(200) });
@@ -49,7 +51,7 @@ export const invitationRequestSchema = z.object({
   partner2Name: z.string().trim().min(1).max(80),
   partner1Parents: z.string().trim().max(160).optional().default(''),
   partner2Parents: z.string().trim().max(160).optional().default(''),
-  weddingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  weddingDate: isoDateSchema.nullable(),
   hebrewDate: z.string().max(60).optional().default(''),
   venueName: z.string().trim().max(120).optional().default(''),
   receptionTime: z.string().trim().max(10).optional().default(''),
@@ -123,9 +125,9 @@ export type ExpenseDTO = {
 export const expenseInputSchema = z.object({
   title: z.string().trim().min(1).max(160),
   amount: z.number().int().positive().max(1_000_000_000),
-  spentOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  spentOn: isoDateSchema,
   category: z.enum(['equipment', 'travel', 'marketing', 'staff', 'software', 'office', 'other']),
-  receiptUrl: z.url().max(1000).nullable().optional(),
+  receiptUrl: httpUrl.max(1000).nullable().optional(),
   note: z.string().trim().max(500).nullable().optional(),
 });
 
@@ -193,11 +195,11 @@ export const documentInputSchema = z.object({
   kind: z.enum(['receipt', 'quote', 'payment_request']),
   leadId: z.uuid().nullable().optional(),
   clientName: z.string().trim().min(1).max(160),
-  clientPhone: z.string().trim().max(30).nullable().optional(),
+  clientPhone: nullableAnyPhoneSchema,
   clientEmail: z.email().nullable().optional().or(z.literal('').transform(() => null)),
   description: z.string().trim().min(1).max(500),
   amount: z.number().int().positive().max(1_000_000_000),
-  issuedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  issuedOn: isoDateSchema,
   paymentMethod: z.enum(['transfer', 'bit', 'credit', 'cash', 'check']).nullable().optional(),
 });
 
@@ -282,8 +284,8 @@ export const vendorSettingsSchema = z.object({
     .object({
       enabled: z.boolean(),
       days: z.array(z.number().int().min(0).max(6)).max(7),
-      from: z.string().regex(/^\d{2}:\d{2}$/),
-      to: z.string().regex(/^\d{2}:\d{2}$/),
+      from: hhmmSchema,
+      to: hhmmSchema,
       slotMinutes: z.union([z.literal(15), z.literal(20), z.literal(30)]),
     })
     .refine((m) => m.from < m.to, { message: 'שעת הסיום לפני שעת ההתחלה' })

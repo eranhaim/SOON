@@ -1,6 +1,8 @@
 /** Interactive invitation (wedding site), RSVP, blessings, gifts, invitation templates, admin and billing. */
 import { z } from 'zod';
 
+import { httpUrl } from './schemas';
+
 const text = (max: number) => z.string().trim().max(max);
 const optText = (max: number) => text(max).nullable().optional();
 const hexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
@@ -20,7 +22,7 @@ export type InvitationTemplateDTO = {
 
 export const templateInputSchema = z.object({
   name: text(60).min(2),
-  backgroundUrl: z.url().max(1000).nullable().optional(),
+  backgroundUrl: httpUrl.max(1000).nullable().optional(),
   paperColor: hexColor,
   textColor: hexColor,
   accentColor: hexColor,
@@ -75,7 +77,7 @@ export const siteUpdateSchema = z.object({
     .optional(),
   published: z.boolean().optional(),
   templateId: z.uuid().nullable().optional(),
-  coverUrl: z.url().max(1000).nullable().optional(),
+  coverUrl: httpUrl.max(1000).nullable().optional(),
   story: optText(3000),
   details: z
     .object({
@@ -181,7 +183,7 @@ export const adminCreateUserSchema = z.object({
   password: z.string().min(8, 'לפחות 8 תווים').max(128),
   role: z.enum(['couple', 'vendor', 'admin']),
   /** Optional avatar (public image URL). */
-  image: z.url().max(1000).nullable().optional(),
+  image: httpUrl.max(1000).nullable().optional(),
 });
 export const adminRoleSchema = z.object({ role: z.enum(['couple', 'vendor', 'admin']) });
 export const adminPasswordSchema = z.object({ password: z.string().min(8, 'לפחות 8 תווים').max(128) });

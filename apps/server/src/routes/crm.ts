@@ -13,6 +13,7 @@ import {
   calendarEntryUpdateSchema,
   CLOSED_LEAD_STATUSES,
   coupleContactSchema,
+  isIsoDate,
   isValidHandle,
   LEAD_STATUSES,
   leadCreateSchema,
@@ -611,9 +612,9 @@ export async function crmRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { from?: string; to?: string } }>('/api/calendar', async (request, reply) => {
     const ctx = await requireOwnVendor(request, reply);
     if (!ctx) return;
-    const iso = /^\d{4}-\d{2}-\d{2}$/;
-    const from = iso.test(request.query.from ?? '') ? request.query.from! : addDays(todayIso(), -40);
-    const to = iso.test(request.query.to ?? '') ? request.query.to! : addDays(todayIso(), 400);
+    const { from: qFrom, to: qTo } = request.query;
+    const from = isIsoDate(qFrom) ? qFrom : addDays(todayIso(), -40);
+    const to = isIsoDate(qTo) ? qTo : addDays(todayIso(), 400);
     return listEntries(
       ctx.vendor.id,
       and(lt(availabilityEntry.startsAt, dayBounds(to).end), gte(availabilityEntry.endsAt, dayBounds(from).start)),
