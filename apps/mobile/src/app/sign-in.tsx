@@ -168,6 +168,17 @@ export default function SignIn() {
               label={mode === 'signin' ? 'אין לכם חשבון? הרשמה' : 'כבר יש לכם חשבון? כניסה'}
               onPress={switchMode}
             />
+            <Text variant="caption" color={colors.inkMuted} align="center">
+              {'בהרשמה או בכניסה אתם מסכימים ל'}
+              <Text variant="caption" color={colors.inkSoft} style={styles.legalLink} onPress={() => router.push('/terms')}>
+                תנאי השימוש
+              </Text>
+              {' ול'}
+              <Text variant="caption" color={colors.inkSoft} style={styles.legalLink} onPress={() => router.push('/privacy')}>
+                מדיניות הפרטיות
+              </Text>
+              {'. אין סובלנות לתוכן פוגעני או למשתמשים פוגעניים.'}
+            </Text>
           </View>
           </View>
         </ScrollView>
@@ -185,6 +196,7 @@ const styles = StyleSheet.create({
   content: { padding: space.lg, paddingTop: 0, marginTop: -space.lg, gap: space.sm, maxWidth: 480, width: '100%', alignSelf: 'center' },
   lead: { marginBottom: space.lg },
   stack: { gap: space.md },
+  legalLink: { textDecorationLine: 'underline' },
   notice: {
     flexDirection: 'row',
     alignItems: 'flex-start',

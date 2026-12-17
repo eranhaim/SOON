@@ -10,15 +10,17 @@ import { formatAgorot, LEAD_STATUS_LABELS, type ConversationDetail } from '@soon
 
 import { useChromeEdges } from '@/components/AppChrome';
 import { Button } from '@/components/Button';
+import { ChatBlockedNotice, ChatSafetyMenu } from '@/components/ChatSafety';
 
 import { PressableScale } from '@/components/motion';
 import { Loading } from '@/components/Screen';
 import { Text } from '@/components/Text';
-import { api } from '@/lib/api';
+import { api, errorMessage } from '@/lib/api';
 import { notify } from '@/lib/confirm';
 import { formatDay, formatTime } from '@/lib/dates';
 import { keys, useApiQuery } from '@/lib/query';
 import { openWhatsApp } from '@/lib/whatsapp';
+import { IconButton } from '@/components/ui';
 import { colors, fonts, radius, shadow, space, textStart } from '@/theme/tokens';
 
 /** One conversation (spec §8). Polls every few seconds, so both sides see new messages live. */
@@ -31,6 +33,7 @@ export default function Thread() {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [addingLead, setAddingLead] = useState(false);
+  const [menu, setMenu] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollViewType>>(null);
   const count = q.data?.messages.length ?? 0;
 
@@ -79,6 +82,9 @@ export default function Thread() {
         qc.invalidateQueries({ queryKey: keys.conversation(id) }),
         qc.invalidateQueries({ queryKey: keys.conversations }),
       ]);
+    } catch (e) {
+      notify('ההודעה לא נשלחה', errorMessage(e));
+      void qc.invalidateQueries({ queryKey: keys.conversation(id) });
     } finally {
       setSending(false);
     }
@@ -108,7 +114,7 @@ export default function Thread() {
             {d.viewerSide === 'couple' ? d.conversation.vendor.categoryLabel : 'זוג'}
           </Text>
         </View>
-        {d.otherPhone ? (
+        {d.otherPhone && !d.blocked ? (
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel="מעבר לוואטסאפ"
@@ -123,7 +129,18 @@ export default function Thread() {
             </Text>
           </PressableScale>
         ) : null}
+        <IconButton icon="more-vertical" label="אפשרויות השיחה" onPress={() => setMenu((v) => !v)} />
       </View>
+
+      <ChatSafetyMenu
+        open={menu}
+        onClose={() => setMenu(false)}
+        kind="vendor_chat"
+        chatId={id}
+        blocked={d.blocked}
+        otherName={title}
+        onChanged={() => void qc.invalidateQueries({ queryKey: keys.conversation(id) })}
+      />
 
       {ctx.length ? (
         <View style={styles.context}>
@@ -212,6 +229,14 @@ export default function Thread() {
           )}
         </ScrollView>
 
+        {d.blocked ? (
+          <ChatBlockedNotice
+            kind="vendor_chat"
+            chatId={id}
+            blocked={d.blocked}
+            onChanged={() => void qc.invalidateQueries({ queryKey: keys.conversation(id) })}
+          />
+        ) : (
         <View style={styles.composer}>
           <TextInput
             value={text}
@@ -234,6 +259,7 @@ export default function Thread() {
             <Feather name="send" size={18} color={colors.inverse} style={{ transform: [{ scaleX: -1 }] }} />
           </PressableScale>
         </View>
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

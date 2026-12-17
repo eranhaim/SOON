@@ -292,7 +292,11 @@ export type ConversationDetail = {
   viewerSide: 'vendor' | 'couple';
   /** The other side's phone (WhatsApp button). Only shared once a conversation exists. */
   otherPhone: string | null;
+  /** 'me': I blocked this chat (I can unblock). 'other': the other side blocked it. */
+  blocked: ChatBlock;
 };
+
+export type ChatBlock = 'me' | 'other' | null;
 
 // ---------- CRM (spec §10, §13) ----------
 export type LeadPaymentDTO = {
@@ -393,6 +397,24 @@ export type CoupleChatListItem = {
 export type CoupleChatDetail = {
   chat: CoupleChatListItem;
   messages: { id: string; body: string; createdAt: string; mine: boolean }[];
+  blocked: ChatBlock;
+};
+
+// ---------- user reports (App Store 1.2) ----------
+export type ReportKind = 'vendor_chat' | 'couple_chat' | 'review' | 'vendor' | 'couple';
+
+export type AdminReportDTO = {
+  id: string;
+  kind: ReportKind;
+  targetId: string;
+  reason: string;
+  details: string | null;
+  snapshot: string | null;
+  /** Who wrote the reported content (or owns the page), for a ban from the users screen. */
+  subject: { userId: string | null; name: string | null; email: string | null; link: string | null };
+  reporter: { name: string | null; email: string | null };
+  createdAt: string;
+  resolvedAt: string | null;
 };
 
 export type LeadListItem = {

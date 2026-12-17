@@ -26,6 +26,7 @@ import { atEnd, colors, fonts, hairline, radius, space } from '@/theme/tokens';
 import { reviewsText } from '@/lib/plural';
 
 import { Button } from './Button';
+import type { ReportTarget } from './ReportSheet';
 import { Text } from './Text';
 import { Divider, type IconName } from './ui';
 
@@ -69,9 +70,11 @@ type Props = {
   onMatchCall?: () => void;
   /** Couple mode: write / edit their review. */
   onWriteReview?: () => void;
+  /** Signed-in viewers: report a review or the business (App Store guideline 1.2). */
+  onReport?: (target: ReportTarget) => void;
 };
 
-export function VendorPage({ vendor, onAction, saved, owner, footer, onMatchCall, onWriteReview }: Props) {
+export function VendorPage({ vendor, onAction, saved, owner, footer, onMatchCall, onWriteReview, onReport }: Props) {
   const window = useWindowDimensions();
   // Measure the real container width (the page can sit in a narrow column, e.g. admin review).
   const [measured, setMeasured] = useState<number | null>(null);
@@ -237,9 +240,22 @@ export function VendorPage({ vendor, onAction, saved, owner, footer, onMatchCall
                   <Text variant="bodySmall" color={colors.inkSoft}>
                     {r.body}
                   </Text>
-                  <Text variant="caption" color={colors.inkMuted}>
-                    {[REVIEW_CONTEXT_LABELS[r.context], formatDate(r.createdAt)].join(' · ')}
-                  </Text>
+                  <View style={styles.reviewFoot}>
+                    <Text variant="caption" color={colors.inkMuted} style={{ flex: 1 }}>
+                      {[REVIEW_CONTEXT_LABELS[r.context], formatDate(r.createdAt)].join(' · ')}
+                    </Text>
+                    {onReport ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`דיווח על הביקורת של ${r.author}`}
+                        hitSlop={8}
+                        onPress={() => onReport({ kind: 'review', id: r.id })}>
+                        <Text variant="caption" color={colors.inkMuted} style={styles.reportLink}>
+                          דיווח
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                   {r.vendorReply ? (
                     <View style={styles.reply}>
                       <Text variant="caption" color={colors.gold} style={{ fontFamily: fonts.bodyMedium }}>
@@ -298,6 +314,17 @@ export function VendorPage({ vendor, onAction, saved, owner, footer, onMatchCall
           </View>
         ) : null}
         {footer}
+        {onReport ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => onReport({ kind: 'vendor', id: vendor.id })}
+            style={styles.reportVendor}>
+            <Feather name="flag" size={13} color={colors.inkMuted} />
+            <Text variant="caption" color={colors.inkMuted} style={styles.reportLink}>
+              דיווח על העסק
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -494,6 +521,9 @@ const styles = StyleSheet.create({
   price: { fontFamily: fonts.display, fontSize: 20, color: colors.ink },
   includeRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   reviewHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  reviewFoot: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  reportLink: { textDecorationLine: 'underline' },
+  reportVendor: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 6, paddingVertical: space.lg },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   addTile: { borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: colors.offWhite, borderWidth: 1, borderColor: colors.line, borderStyle: 'dashed' },
   videoTile: { backgroundColor: colors.night, alignItems: 'center', justifyContent: 'center' },

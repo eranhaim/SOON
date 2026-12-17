@@ -100,7 +100,7 @@ export async function resetCouples(adminUserId: string, log: FastifyBaseLogger):
     googleEntries = (
       await tx.execute<{ id: string; vendor_id: string }>(sql`
         select e.id, e.vendor_id from reset_entries e
-        where exists (select 1 from vendor_google_calendar g where g.vendor_id = e.vendor_id)`)
+        where exists (select 1 from vendor_google_calendar g where g.vendor_id = e.vendor_id and g.refresh_token is not null)`)
     ).rows;
 
     // Vendor-side rows first: a lead whose wedding is deleted would lose its client (lead_has_client_ck).

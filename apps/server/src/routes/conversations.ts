@@ -3,10 +3,11 @@
  * Check Availability, Request Quote). An inquiry creates or reuses ONE lead and ONE thread
  * per couple–vendor pair (both enforced by unique constraints).
  */
-import { and, desc, eq, gt, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 
 import {
+  chatBlockSchema,
   formatDayShortHe,
   inquirySchema,
   messageSendSchema,
@@ -186,14 +187,33 @@ export async function openThread(
   });
 }
 
+/** Shown when someone writes in a blocked chat. */
+export const BLOCKED_CHAT_ERROR = 'אי אפשר לשלוח הודעות בשיחה הזו.';
+
+/** One side blocked the chat between this vendor and this wedding. */
+export async function chatBlocked(vendorId: string, weddingId: string) {
+  const n = await db.$count(
+    conversation,
+    and(eq(conversation.vendorId, vendorId), eq(conversation.weddingId, weddingId), isNotNull(conversation.blockedAt)),
+  );
+  return n > 0;
+}
+
+/**
+ * Posts a message and bumps the thread. In a blocked chat nothing is posted (returns false):
+ * user-written messages are refused earlier with 403; automatic cards (contracts) just skip the chat.
+ */
 export async function postMessage(conversationId: string, senderUserId: string, body: string, side: Side['side'], contractId?: string) {
   const now = new Date();
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
+    const [c] = await tx.select({ blockedAt: conversation.blockedAt }).from(conversation).where(eq(conversation.id, conversationId));
+    if (!c || c.blockedAt) return false;
     await tx.insert(message).values({ conversationId, senderUserId, body, contractId: contractId ?? null, createdAt: now });
     await tx
       .update(conversation)
       .set({ lastMessageAt: now, ...(side === 'vendor' ? { vendorReadAt: now } : { weddingReadAt: now }) })
       .where(eq(conversation.id, conversationId));
+    return true;
   });
 }
 
@@ -245,6 +265,7 @@ export async function conversationRoutes(app: FastifyInstance) {
       if (!ok) return badRequest(reply, 'Unknown package', 'packageId');
     }
     const w = ctx.wedding;
+    if (await chatBlocked(v.id, w.id)) return reply.status(403).send({ error: 'אי אפשר לפנות לעסק הזה.' });
     const eventDate = body.eventDate ?? w.weddingDate;
 
     const conversationId = await openThread(v, w, {
@@ -344,6 +365,7 @@ export async function conversationRoutes(app: FastifyInstance) {
       },
       viewerSide: s.side,
       otherPhone: phone,
+      blocked: c?.blockedAt ? (c.blockedBy === s.side ? 'me' : 'other') : null,
     };
     return detail;
   });
@@ -357,15 +379,43 @@ export async function conversationRoutes(app: FastifyInstance) {
     const s = await sideOf(user);
     if (!s) return notFound(reply);
     const [c] = await db
-      .select({ id: conversation.id, leadId: conversation.leadId })
+      .select({ id: conversation.id, leadId: conversation.leadId, blockedAt: conversation.blockedAt, blockedBy: conversation.blockedBy })
       .from(conversation)
       .where(and(eq(conversation.id, request.params.id), sideFilter(s)));
     if (!c) return notFound(reply);
+    if (c.blockedAt) {
+      const error = c.blockedBy === s.side ? 'חסמתם את השיחה. בטלו את החסימה כדי לכתוב.' : BLOCKED_CHAT_ERROR;
+      return reply.status(403).send({ error });
+    }
     await postMessage(c.id, user.id, body.body, s.side);
     // A vendor replying to a new lead has made contact (spec §10 pipeline).
     if (s.side === 'vendor' && c.leadId) {
       await db.update(lead).set({ status: 'contacted' }).where(and(eq(lead.id, c.leadId), eq(lead.status, 'new')));
     }
     return reply.status(201).send({ ok: true });
+  });
+
+  /** Block or unblock the chat (App Store 1.2). Only the side that blocked can unblock. */
+  app.put<{ Params: { id: string } }>('/api/conversations/:id/block', async (request, reply) => {
+    const user = await requireUser(request, reply);
+    if (!user) return;
+    if (!isUuid(request.params.id)) return notFound(reply);
+    const body = await parseBody(chatBlockSchema, request.body, reply);
+    if (!body) return;
+    const s = await sideOf(user);
+    if (!s) return notFound(reply);
+    const [c] = await db
+      .select({ id: conversation.id, blockedAt: conversation.blockedAt, blockedBy: conversation.blockedBy })
+      .from(conversation)
+      .where(and(eq(conversation.id, request.params.id), sideFilter(s)));
+    if (!c) return notFound(reply);
+    if (body.blocked) {
+      if (!c.blockedAt) await db.update(conversation).set({ blockedAt: new Date(), blockedBy: s.side }).where(eq(conversation.id, c.id));
+      else if (c.blockedBy !== s.side) return { blocked: 'other' };
+      return { blocked: 'me' };
+    }
+    if (c.blockedAt && c.blockedBy !== s.side) return reply.status(403).send({ error: 'רק מי שחסם יכול לבטל את החסימה.' });
+    await db.update(conversation).set({ blockedAt: null, blockedBy: null }).where(eq(conversation.id, c.id));
+    return { blocked: null };
   });
 }

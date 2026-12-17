@@ -11,6 +11,7 @@ import {
 } from '@soon/shared';
 
 import { Button } from '@/components/Button';
+import { DeleteAccountButton } from '@/components/DeleteAccount';
 import { resetGuides } from '@/components/GuideHost';
 import { LangSwitch } from '@/components/LangSwitch';
 import { Loading, Screen } from '@/components/Screen';
@@ -255,6 +256,7 @@ export default function Settings() {
       </Section>
 
       <Button label="התנתקות" variant="ghost" icon="log-out" onPress={signOutToStart} />
+      <DeleteAccountButton vendor />
     </Screen>
   );
 }

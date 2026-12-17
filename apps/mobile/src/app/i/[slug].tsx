@@ -19,6 +19,7 @@ import { Chip, ChipGroup } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { formatDay } from '@/lib/dates';
 import { useApiQuery } from '@/lib/query';
+import { PAYMENTS_IN_APP } from '@/lib/store';
 import { colors, fonts, radius, shadow, space } from '@/theme/tokens';
 
 const GIFT_AMOUNTS = [180, 300, 500, 1000];
@@ -164,7 +165,7 @@ export default function WeddingSite() {
         <DetailsSection site={s} />
 
         {s.rsvpEnabled ? <RsvpForm slug={s.slug} /> : null}
-        {s.giftsEnabled ? <GiftForm site={s} /> : null}
+        {s.giftsEnabled && PAYMENTS_IN_APP ? <GiftForm site={s} /> : null}
         <BlessingForm slug={s.slug} />
 
         <Text variant="caption" color={colors.inkMuted} align="center" style={{ marginTop: space.lg }}>

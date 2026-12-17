@@ -22,7 +22,7 @@ import { availabilityEntry, conversation, lead, user, vendor } from '../db/schem
 import { badRequest, conflict, isUuid, notFound } from '../http';
 import { vendorListedSql } from '../services/vendor-cards';
 import { parseBody, requireWedding } from '../session';
-import { openThread, postMessage } from './conversations';
+import { chatBlocked, openThread, postMessage } from './conversations';
 import { syncCalendarEntry } from './google-calendar';
 
 const DAYS_AHEAD = 14;
@@ -128,6 +128,7 @@ export async function matchCallRoutes(app: FastifyInstance) {
     if (!v) return notFound(reply);
     const b = await parseBody(callBookingSchema, request.body, reply);
     if (!b) return;
+    if (await chatBlocked(v.id, ctx.wedding.id)) return reply.status(403).send({ error: 'אי אפשר לפנות לעסק הזה.' });
     const cfg = callSettingsOf(v.settings);
     const start = new Date(b.startsAt);
     const date = new Intl.DateTimeFormat('en-CA', { timeZone: APP_TIME_ZONE }).format(start);
@@ -186,6 +187,7 @@ export async function matchCallRoutes(app: FastifyInstance) {
     if (!v) return notFound(reply);
     const b = await parseBody(callbackRequestSchema, request.body, reply);
     if (!b) return;
+    if (await chatBlocked(v.id, ctx.wedding.id)) return reply.status(403).send({ error: 'אי אפשר לפנות לעסק הזה.' });
     const phone = b.phone?.trim() || ctx.user.phone || null;
     if (!phone || phone.replace(/\D/g, '').length < 9) return badRequest(reply, 'נא לכתוב מספר טלפון', 'phone');
     if (!ctx.user.phone) await db.update(user).set({ phone }).where(eq(user.id, ctx.user.id));

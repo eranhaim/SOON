@@ -29,6 +29,7 @@ import { exploreRoutes } from './routes/explore';
 import { guideRoutes } from './routes/guides';
 import { meRoutes } from './routes/me';
 import { planningRoutes } from './routes/planning';
+import { reportRoutes } from './routes/reports';
 import { uploadRoutes } from './routes/uploads';
 import { vendorRoutes } from './routes/vendors';
 import { weddingRoutes } from './routes/weddings';
@@ -106,6 +107,7 @@ export async function buildApp() {
   await app.register(coupleHomeRoutes);
   await app.register(planningRoutes);
   await app.register(conversationRoutes);
+  await app.register(reportRoutes);
   await app.register(contractRoutes);
   await app.register(crmRoutes);
   await app.register(boardRoutes);

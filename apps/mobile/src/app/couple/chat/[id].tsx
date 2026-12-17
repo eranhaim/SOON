@@ -8,12 +8,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { CoupleChatDetail } from '@soon/shared';
 
 import { useChromeEdges } from '@/components/AppChrome';
+import { ChatBlockedNotice, ChatSafetyMenu } from '@/components/ChatSafety';
 import { PressableScale } from '@/components/motion';
 import { Loading } from '@/components/Screen';
 import { Text } from '@/components/Text';
-import { api } from '@/lib/api';
+import { api, errorMessage } from '@/lib/api';
+import { notify } from '@/lib/confirm';
 import { formatTime } from '@/lib/dates';
 import { keys, useApiQuery } from '@/lib/query';
+import { IconButton } from '@/components/ui';
 import { colors, fonts, radius, shadow, space, textStart } from '@/theme/tokens';
 
 /** Couple ↔ couple chat (community). Polls every few seconds, like vendor chats. */
@@ -26,6 +29,7 @@ export default function CoupleChat() {
   const q = useApiQuery<CoupleChatDetail>(key, `/api/couple-chats/${id}`, { refetchInterval: 3000 });
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const [menu, setMenu] = useState(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollViewType>>(null);
   const count = q.data?.messages.length ?? 0;
 
@@ -53,6 +57,9 @@ export default function CoupleChat() {
       await api(`/api/couple-chats/${id}/messages`, { method: 'POST', json: { body } });
       setText('');
       await qc.invalidateQueries({ queryKey: key });
+    } catch (e) {
+      notify('ההודעה לא נשלחה', errorMessage(e));
+      void qc.invalidateQueries({ queryKey: key });
     } finally {
       setSending(false);
     }
@@ -82,7 +89,18 @@ export default function CoupleChat() {
             זוג מהקהילה
           </Text>
         </View>
+        <IconButton icon="more-vertical" label="אפשרויות השיחה" onPress={() => setMenu((v) => !v)} />
       </View>
+
+      <ChatSafetyMenu
+        open={menu}
+        onClose={() => setMenu(false)}
+        kind="couple_chat"
+        chatId={id}
+        blocked={d.blocked}
+        otherName={d.chat.other.names}
+        onChanged={() => void qc.invalidateQueries({ queryKey: key })}
+      />
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView ref={scroll} contentContainerStyle={styles.messages} showsVerticalScrollIndicator={false}>
@@ -104,6 +122,9 @@ export default function CoupleChat() {
             </View>
           ))}
         </ScrollView>
+        {d.blocked ? (
+          <ChatBlockedNotice kind="couple_chat" chatId={id} blocked={d.blocked} onChanged={() => void qc.invalidateQueries({ queryKey: key })} />
+        ) : (
         <View style={styles.composer}>
           <TextInput
             value={text}
@@ -118,6 +139,7 @@ export default function CoupleChat() {
             <Feather name="send" size={18} color={colors.inverse} />
           </PressableScale>
         </View>
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

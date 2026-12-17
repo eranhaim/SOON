@@ -15,6 +15,7 @@ const SECTIONS: { href: string; label: string; icon: IconName; match?: (path: st
   { href: '/admin', label: 'ספקים', icon: 'briefcase', match: (p) => p === '/admin' || p.startsWith('/admin/vendors') },
   { href: '/admin/users', label: 'משתמשים', icon: 'users' },
   { href: '/admin/couples', label: 'זוגות', icon: 'heart' },
+  { href: '/admin/reports', label: 'דיווחים', icon: 'flag' },
   { href: '/admin/templates', label: 'תבניות', icon: 'layout' },
   { href: '/admin/settings', label: 'הגדרות', icon: 'settings' },
 ];

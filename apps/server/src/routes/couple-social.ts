@@ -8,7 +8,10 @@ import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 
 import {
+  BLOCKED_WORDS_ERROR,
+  chatBlockSchema,
   communityProfileSchema,
+  hasBlockedWords,
   coupleMessageSchema,
   REVIEW_NO_REPLY_DAYS,
   reviewInputSchema,
@@ -234,6 +237,7 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
     if (!isUuid(request.params.vendorId)) return notFound(reply);
     const b = await parseBody(reviewInputSchema, request.body, reply);
     if (!b) return;
+    if (hasBlockedWords(b.body)) return badRequest(reply, BLOCKED_WORDS_ERROR, 'body');
     const [v] = await db
       .select({ id: vendor.id })
       .from(vendor)
@@ -286,6 +290,7 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
     if (!isUuid(request.params.id)) return notFound(reply);
     const b = await parseBody(reviewReplySchema, request.body, reply);
     if (!b) return;
+    if (b.reply && hasBlockedWords(b.reply)) return badRequest(reply, BLOCKED_WORDS_ERROR, 'reply');
     const [row] = await db
       .update(review)
       .set({ vendorReply: b.reply || null, vendorRepliedAt: b.reply ? new Date() : null })
@@ -307,6 +312,7 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
     if (!ctx) return;
     const b = await parseBody(communityProfileSchema, request.body, reply);
     if (!b) return;
+    if (b.bio && hasBlockedWords(b.bio)) return badRequest(reply, BLOCKED_WORDS_ERROR, 'bio');
     await db.update(wedding).set({ communityOptIn: b.optIn, communityBio: b.bio ?? null }).where(eq(wedding.id, ctx.wedding.id));
     return { optIn: b.optIn, bio: b.bio ?? null };
   });
@@ -380,7 +386,11 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
     if (!isUuid(request.params.id)) return notFound(reply);
     const [chat] = await listChats(ctx.wedding.id, ctx.user.id, request.params.id);
     if (!chat) return notFound(reply);
-    const isA = await db.$count(coupleChat, and(eq(coupleChat.id, chat.id), eq(coupleChat.weddingAId, ctx.wedding.id)));
+    const [row] = await db
+      .select({ a: coupleChat.weddingAId, blockedAt: coupleChat.blockedAt, by: coupleChat.blockedByWeddingId })
+      .from(coupleChat)
+      .where(eq(coupleChat.id, chat.id));
+    const isA = row?.a === ctx.wedding.id;
     const [msgs] = await Promise.all([
       db
         .select()
@@ -399,6 +409,7 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
     const detail: CoupleChatDetail = {
       chat: { ...chat, unread: 0 },
       messages: msgs.reverse().map((m) => ({ id: m.id, body: m.body, createdAt: m.createdAt.toISOString(), mine: mine.has(m.senderUserId) })),
+      blocked: row?.blockedAt ? (row.by === ctx.wedding.id ? 'me' : 'other') : null,
     };
     return detail;
   });
@@ -419,6 +430,10 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
         ),
       );
     if (!c) return notFound(reply);
+    if (c.blockedAt) {
+      const error = c.blockedByWeddingId === ctx.wedding.id ? 'חסמתם את השיחה. בטלו את החסימה כדי לכתוב.' : 'אי אפשר לשלוח הודעות בשיחה הזו.';
+      return reply.status(403).send({ error });
+    }
     const now = new Date();
     const isA = c.weddingAId === ctx.wedding.id;
     await db.transaction(async (tx) => {
@@ -429,5 +444,32 @@ export async function coupleSocialRoutes(app: FastifyInstance) {
         .where(eq(coupleChat.id, c.id));
     });
     return reply.status(201).send({ ok: true });
+  });
+  /** Block or unblock a couple chat (App Store 1.2). Only the couple that blocked can unblock. */
+  app.put<{ Params: { id: string } }>('/api/couple-chats/:id/block', async (request, reply) => {
+    const ctx = await requireWedding(request, reply);
+    if (!ctx) return;
+    if (!isUuid(request.params.id)) return notFound(reply);
+    const b = await parseBody(chatBlockSchema, request.body, reply);
+    if (!b) return;
+    const [c] = await db
+      .select({ id: coupleChat.id, blockedAt: coupleChat.blockedAt, by: coupleChat.blockedByWeddingId })
+      .from(coupleChat)
+      .where(
+        and(
+          eq(coupleChat.id, request.params.id),
+          or(eq(coupleChat.weddingAId, ctx.wedding.id), eq(coupleChat.weddingBId, ctx.wedding.id)),
+        ),
+      );
+    if (!c) return notFound(reply);
+    if (b.blocked) {
+      if (!c.blockedAt) {
+        await db.update(coupleChat).set({ blockedAt: new Date(), blockedByWeddingId: ctx.wedding.id }).where(eq(coupleChat.id, c.id));
+      } else if (c.by !== ctx.wedding.id) return { blocked: 'other' };
+      return { blocked: 'me' };
+    }
+    if (c.blockedAt && c.by !== ctx.wedding.id) return reply.status(403).send({ error: 'רק מי שחסם יכול לבטל את החסימה.' });
+    await db.update(coupleChat).set({ blockedAt: null, blockedByWeddingId: null }).where(eq(coupleChat.id, c.id));
+    return { blocked: null };
   });
 }

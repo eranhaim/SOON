@@ -8,6 +8,7 @@ import { Button } from '@/components/Button';
 import { CoupleHandleCard } from '@/components/CoupleHandleCard';
 import { CountBadge } from '@/components/CountBadge';
 import { CoverPicker } from '@/components/CoverPicker';
+import { DeleteAccountButton } from '@/components/DeleteAccount';
 import { resetGuides } from '@/components/GuideHost';
 import { GuideTarget } from '@/components/GuideTarget';
 import { PressableScale, Reveal } from '@/components/motion';
@@ -180,6 +181,7 @@ export default function Profile() {
       <Text variant="caption" color={colors.inkMuted} align="center">
         {user?.email}
       </Text>
+      {user?.role === 'couple' ? <DeleteAccountButton /> : null}
 
       <CoverPicker visible={coverOpen} onClose={() => setCoverOpen(false)} current={w.coverImageUrl} />
     </Screen>

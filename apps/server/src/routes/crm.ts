@@ -56,7 +56,7 @@ import { parseBody, requireOwnVendor } from '../session';
 import { dayBounds } from '../services/availability';
 import { icsDocument, icsEvent, icsUtc } from '../services/ics';
 import { paidOnToInstant, syncReportedPayment } from '../services/vendor-payments';
-import { openThread, postMessage, unreadTotal } from './conversations';
+import { BLOCKED_CHAT_ERROR, chatBlocked, openThread, postMessage, unreadTotal } from './conversations';
 import { deleteCalendarEntry, syncCalendarEntry } from './google-calendar';
 
 // ---------- leads ----------
@@ -439,6 +439,7 @@ export async function crmRoutes(app: FastifyInstance) {
       .from(wedding)
       .where(eq(wedding.id, b.weddingId));
     if (!w) return notFound(reply);
+    if (await chatBlocked(ctx.vendor.id, w.id)) return reply.status(403).send({ error: BLOCKED_CHAT_ERROR });
     const existing = await db.$count(conversation, and(eq(conversation.vendorId, ctx.vendor.id), eq(conversation.weddingId, w.id)));
     if (!existing) {
       // Threads this vendor opened by writing first in the last 24 hours (couples' inquiries don't count).

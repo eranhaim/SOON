@@ -228,7 +228,7 @@ export default function ContractScreen() {
         'להוצאת קבלה',
         { cancelLabel: 'לא עכשיו' },
       );
-      if (ok) router.push({ pathname: '/vendor/document/new', params: { leadId: a.leadId, kind: 'receipt' } } as Href);
+      if (ok) router.push({ pathname: '/vendor/document/new', params: { leadId: a.leadId, kind: 'receipt', deposit: String(a.depositAgorot) } } as Href);
     }
   }
 

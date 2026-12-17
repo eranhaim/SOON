@@ -1,13 +1,22 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { noTours, open, PASSWORD, uid } from './helpers';
+
+/** Switch the sign-in screen to sign-up. Retries the click: right after load the button may not answer yet. */
+async function toSignUp(page: Page) {
+  await expect(async () => {
+    const name = page.getByLabel('שם מלא');
+    if (!(await name.isVisible())) await page.getByRole('button', { name: 'אין לכם חשבון? הרשמה' }).click({ timeout: 2_000 });
+    await expect(name).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+}
 
 /** Sign-up through the real screens: email sign-up, then the onboarding wizard of each side. */
 test.describe('sign-up and onboarding (UI)', () => {
   test.beforeEach(({ page }) => noTours(page));
   test('a couple signs up with email and creates their wedding', async ({ page }) => {
     await open(page, '/sign-in?role=couple');
-    await page.getByRole('button', { name: 'אין לכם חשבון? הרשמה' }).click();
+    await toSignUp(page);
     await page.getByLabel('שם מלא').fill('שירה לוי');
     await page.getByLabel('אימייל').fill(`e2e-ui-couple-${uid()}@example.com`);
     await page.getByLabel(/^סיסמה/).fill(PASSWORD);
@@ -27,7 +36,7 @@ test.describe('sign-up and onboarding (UI)', () => {
   test('a vendor signs up, builds a profile and picks a plan', async ({ page }) => {
     const business = `סטודיו אור ${uid()}`;
     await open(page, '/sign-in?role=vendor');
-    await page.getByRole('button', { name: 'אין לכם חשבון? הרשמה' }).click();
+    await toSignUp(page);
     await page.getByLabel('שם מלא').fill('מאיה בר');
     await page.getByLabel('אימייל').fill(`e2e-ui-vendor-${uid()}@example.com`);
     await page.getByLabel(/^סיסמה/).fill(PASSWORD);

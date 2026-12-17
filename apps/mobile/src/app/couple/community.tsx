@@ -9,6 +9,7 @@ import { regionLabel, type CommunityCoupleDTO, type CoupleChatListItem } from '@
 import { Button } from '@/components/Button';
 import { CountBadge } from '@/components/CountBadge';
 import { PressableScale, Reveal } from '@/components/motion';
+import { ReportSheet, type ReportTarget } from '@/components/ReportSheet';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
@@ -38,6 +39,7 @@ export default function Community() {
   const [bio, setBio] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
+  const [report, setReport] = useState<ReportTarget | null>(null);
 
   const optIn = me.data?.optIn ?? false;
   const bioValue = bio ?? me.data?.bio ?? '';
@@ -159,6 +161,15 @@ export default function Community() {
                   {[c.weddingDate ? formatDayDots(c.weddingDate) : null, c.region ? regionLabel(c.region) : null].filter(Boolean).join(' · ') || 'תאריך עוד לא נקבע'}
                 </Text>
               </View>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel={`דיווח על ${c.names}`}
+                hitSlop={10}
+                scaleTo={0.9}
+                onPress={() => setReport({ kind: 'couple', id: c.weddingId })}
+                style={styles.flag}>
+                <Feather name="flag" size={14} color={colors.inkMuted} />
+              </PressableScale>
             </View>
             {c.bio ? (
               <Text variant="bodySmall" color={colors.inkSoft}>
@@ -190,12 +201,14 @@ export default function Community() {
           </View>
         </Reveal>
       ))}
+      <ReportSheet target={report} onClose={() => setReport(null)} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   optRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  flag: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   chatRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg, backgroundColor: colors.surface, ...shadow.sm },
   avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
   avatarLg: { width: 46, height: 46, borderRadius: 23, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },

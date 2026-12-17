@@ -14,7 +14,11 @@ export type Provider = 'google' | 'apple';
 
 export function useAuthProviders(): Provider[] {
   const meta = useApiQuery<{ authProviders: Provider[] }>(['meta'], '/api/meta', { staleTime: Infinity });
-  return meta.data?.authProviders ?? [];
+  const list = meta.data?.authProviders ?? [];
+  // App Store rule 4.8: an iPhone app with Google sign-in must also offer Sign in with Apple.
+  // Until the Apple keys are set on the server, the iPhone app shows email + password only.
+  if (Platform.OS === 'ios' && !list.includes('apple')) return [];
+  return list;
 }
 
 export const linkedAccountsKey = ['auth-accounts'] as const;

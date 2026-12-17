@@ -370,6 +370,9 @@ export const conversation = pgTable(
     /** Read receipts per side: everything the other side sent before this is "read". */
     vendorReadAt: timestamp('vendor_read_at', { withTimezone: true }),
     weddingReadAt: timestamp('wedding_read_at', { withTimezone: true }),
+    /** One side blocked the other (App Store 1.2): nobody can write until the same side unblocks. */
+    blockedAt: timestamp('blocked_at', { withTimezone: true }),
+    blockedBy: text('blocked_by').$type<'vendor' | 'couple'>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -863,6 +866,9 @@ export const coupleChat = pgTable(
     lastMessageAt: timestamp('last_message_at', { withTimezone: true }),
     aReadAt: timestamp('a_read_at', { withTimezone: true }),
     bReadAt: timestamp('b_read_at', { withTimezone: true }),
+    /** One couple blocked the other: nobody can write until that couple unblocks. */
+    blockedAt: timestamp('blocked_at', { withTimezone: true }),
+    blockedByWeddingId: uuid('blocked_by_wedding_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -1032,12 +1038,16 @@ export const appSetting = pgTable('app_setting', {
 });
 
 // ---------- Google Calendar (vendor) ----------
-/** A vendor's own "SOON" calendar in their Google account; entries are pushed to it. */
+/**
+ * A vendor's own "SOON" calendar in their Google account; entries are pushed to it.
+ * Disconnect clears the token but keeps the row, so a reconnect reuses the same calendar.
+ */
 export const vendorGoogleCalendar = pgTable('vendor_google_calendar', {
   vendorId: uuid('vendor_id')
     .primaryKey()
     .references(() => vendor.id, { onDelete: 'cascade' }),
-  refreshToken: text('refresh_token').notNull(),
+  /** Null = disconnected (the calendar id stays for a reconnect). */
+  refreshToken: text('refresh_token'),
   calendarId: text('calendar_id').notNull(),
   googleEmail: text('google_email'),
   connectedAt: timestamp('connected_at', { withTimezone: true }).notNull().defaultNow(),
@@ -1055,3 +1065,28 @@ export const userGuide = pgTable('user_guide', {
   seen: text('seen').array().notNull().default(sql`'{}'::text[]`),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ---------- user reports (App Store 1.2 / Google Play user-generated content) ----------
+/**
+ * A user reports a chat, a review, a business page or a community couple. Admins see open
+ * reports in the panel and handle them within 24 hours. `snapshot` keeps the reported text as it
+ * was, so the evidence stays even if the author edits or deletes it.
+ */
+export const contentReport = pgTable(
+  'content_report',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    reporterUserId: text('reporter_user_id').references(() => user.id, { onDelete: 'set null' }),
+    kind: text('kind').notNull().$type<'vendor_chat' | 'couple_chat' | 'review' | 'vendor' | 'couple'>(),
+    targetId: uuid('target_id').notNull(),
+    /** Who wrote the reported content or owns the page (for a ban), found when the report is made. */
+    subjectUserId: text('subject_user_id').references(() => user.id, { onDelete: 'set null' }),
+    reason: text('reason').notNull(),
+    details: text('details'),
+    snapshot: text('snapshot'),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolvedByUserId: text('resolved_by_user_id').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('content_report_open_idx').on(t.resolvedAt, t.createdAt)],
+);

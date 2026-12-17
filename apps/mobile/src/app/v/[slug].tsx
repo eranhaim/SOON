@@ -5,6 +5,7 @@ import { Platform, View } from 'react-native';
 import type { VendorPublicDTO } from '@soon/shared';
 
 import { Button } from '@/components/Button';
+import { ReportSheet, type ReportTarget } from '@/components/ReportSheet';
 import { Loading, Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { InquirySheet, MatchCallSheet, ReviewSheet, type ContactVia, type InquiryKind } from '@/components/VendorContact';
@@ -40,6 +41,7 @@ export default function VendorPublic() {
   const [inquiry, setInquiry] = useState<InquiryKind | null>(null);
   const [callOpen, setCallOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [report, setReport] = useState<ReportTarget | null>(null);
   const chatOpened = useRef(false);
 
   const fetchVendor = useCallback(() => api<VendorPublicDTO>(`/api/vendors/${encodeURIComponent(key)}`), [key]);
@@ -148,6 +150,7 @@ export default function VendorPublic() {
           onAction={onAction}
           onMatchCall={preview ? undefined : couple(() => setCallOpen(true))}
           onWriteReview={preview ? undefined : couple(() => setReviewOpen(true))}
+          onReport={preview || !role ? undefined : setReport}
           footer={
             !role && !sessionPending && !preview ? (
               <View style={{ gap: space.sm, paddingVertical: space.lg }}>
@@ -177,6 +180,7 @@ export default function VendorPublic() {
 
       <InquirySheet vendor={vendor} kind={inquiry} weddingDate={wedding.data?.wedding?.weddingDate ?? null} onClose={() => setInquiry(null)} />
       <MatchCallSheet vendor={vendor} visible={callOpen} onClose={() => setCallOpen(false)} />
+      <ReportSheet target={report} onClose={() => setReport(null)} />
       <ReviewSheet
         vendor={vendor}
         visible={reviewOpen}

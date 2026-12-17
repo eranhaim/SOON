@@ -88,7 +88,7 @@ async function tokenRequest(params: Record<string, string>) {
 
 async function accessTokenFor(vendorId: string) {
   const [row] = await db.select().from(vendorGoogleCalendar).where(eq(vendorGoogleCalendar.vendorId, vendorId));
-  if (!row) return null;
+  if (!row?.refreshToken) return null;
   const { access_token } = await tokenRequest({ grant_type: 'refresh_token', refresh_token: row.refreshToken });
   return { token: access_token!, calendarId: row.calendarId };
 }
@@ -99,6 +99,22 @@ async function gapi(token: string, method: string, path: string, body?: unknown)
     headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
+}
+
+/**
+ * The vendor's SOON calendar: the stored one while Google still has it (a reconnect must not
+ * add a second calendar), else a new one. A Google outage throws instead of creating a duplicate.
+ */
+export async function soonCalendarId(token: string, storedId: string | null | undefined, businessName: string | null | undefined) {
+  if (storedId) {
+    const res = await gapi(token, 'GET', `/calendars/${encodeURIComponent(storedId)}`);
+    if (res.ok) return storedId;
+    if (res.status === 429 || res.status >= 500) throw new Error(`check calendar ${res.status}`);
+  }
+  const res = await gapi(token, 'POST', '/calendars', { summary: `SOON · ${businessName ?? 'יומן העסק'}`, timeZone: 'Asia/Jerusalem' });
+  const cal = (await res.json()) as { id?: string };
+  if (!res.ok || !cal.id) throw new Error(`create calendar ${res.status}`);
+  return cal.id;
 }
 
 /** Google event ids allow [a-v0-9]; a UUID without dashes fits. */
@@ -171,8 +187,10 @@ export async function googleCalendarRoutes(app: FastifyInstance) {
     const ctx = await requireOwnVendor(request, reply);
     if (!ctx) return;
     const [row] = await db.select().from(vendorGoogleCalendar).where(eq(vendorGoogleCalendar.vendorId, ctx.vendor.id));
+    // A row without a token is a disconnected vendor (the row keeps the calendar for a reconnect).
+    const connected = Boolean(row?.refreshToken);
     // Before connecting: the Google account they signed in with, so the app can name it.
-    const [google] = row
+    const [google] = row?.googleEmail
       ? []
       : await db
           .select({ idToken: account.idToken })
@@ -181,9 +199,9 @@ export async function googleCalendarRoutes(app: FastifyInstance) {
           .limit(1);
     return {
       available: googleCalendarEnabled,
-      connected: Boolean(row),
+      connected,
       email: row?.googleEmail ?? emailOfIdToken(google?.idToken) ?? null,
-      lastError: row?.lastError ?? null,
+      lastError: connected ? (row?.lastError ?? null) : null,
     };
   });
 
@@ -199,7 +217,7 @@ export async function googleCalendarRoutes(app: FastifyInstance) {
     if (!body) return;
     if (!googleCalendarEnabled) return reply.status(503).send({ error: 'החיבור ל־Google עוד לא הוגדר' });
     const [stored] = await db
-      .select({ email: vendorGoogleCalendar.googleEmail })
+      .select({ email: vendorGoogleCalendar.googleEmail, refreshToken: vendorGoogleCalendar.refreshToken })
       .from(vendorGoogleCalendar)
       .where(eq(vendorGoogleCalendar.vendorId, ctx.vendor.id));
     const [google] = await db
@@ -209,7 +227,7 @@ export async function googleCalendarRoutes(app: FastifyInstance) {
       .limit(1);
     const googleEmail = stored?.email ?? emailOfIdToken(google?.idToken);
     const returnTo = body.returnTo && APP_RETURN.test(body.returnTo) ? body.returnTo : undefined;
-    const state: ConnectState = { v: ctx.vendor.id, t: Date.now(), ...(stored ? {} : { c: 1 as const }), ...(returnTo ? { r: returnTo } : {}) };
+    const state: ConnectState = { v: ctx.vendor.id, t: Date.now(), ...(stored?.refreshToken ? {} : { c: 1 as const }), ...(returnTo ? { r: returnTo } : {}) };
     return { url: consentUrl(state, googleEmail ?? google?.sub ?? ctx.user.email), email: googleEmail ?? null };
   });
 
@@ -225,7 +243,7 @@ export async function googleCalendarRoutes(app: FastifyInstance) {
       const email = emailOfIdToken(tokens.id_token);
       const [stored] = await db.select().from(vendorGoogleCalendar).where(eq(vendorGoogleCalendar.vendorId, vendorId));
       let refreshToken = tokens.refresh_token;
-      if (!refreshToken && stored) {
+      if (!refreshToken && stored?.refreshToken) {
         // Reconnect without the consent screen: keep the stored token if Google still honours it.
         const alive = await tokenRequest({ grant_type: 'refresh_token', refresh_token: stored.refreshToken }).then(
           () => true,
@@ -239,19 +257,8 @@ export async function googleCalendarRoutes(app: FastifyInstance) {
         return reply.redirect(consentUrl({ ...state, t: Date.now(), c: 1 }, email ?? stored?.googleEmail));
       }
 
-      // Reuse the SOON calendar while it exists (a reconnect must not add a second one).
-      let calendarId: string | null = null;
-      if (stored?.calendarId) {
-        const res = await gapi(tokens.access_token!, 'GET', `/calendars/${encodeURIComponent(stored.calendarId)}`);
-        if (res.ok) calendarId = stored.calendarId;
-      }
-      if (!calendarId) {
-        const [v] = await db.select({ name: vendor.businessName }).from(vendor).where(eq(vendor.id, vendorId));
-        const res = await gapi(tokens.access_token!, 'POST', '/calendars', { summary: `SOON · ${v?.name ?? 'יומן העסק'}`, timeZone: 'Asia/Jerusalem' });
-        const cal = (await res.json()) as { id?: string };
-        if (!res.ok || !cal.id) throw new Error(`create calendar ${res.status}`);
-        calendarId = cal.id;
-      }
+      const [v] = await db.select({ name: vendor.businessName }).from(vendor).where(eq(vendor.id, vendorId));
+      const calendarId = await soonCalendarId(tokens.access_token!, stored?.calendarId, v?.name);
       const googleEmail = email ?? stored?.googleEmail ?? null;
       await db
         .insert(vendorGoogleCalendar)
@@ -268,11 +275,18 @@ export async function googleCalendarRoutes(app: FastifyInstance) {
     }
   });
 
-  /** Disconnect (the SOON calendar stays in Google; the vendor can delete it there). */
+  /**
+   * Disconnect (the SOON calendar stays in Google; the vendor can delete it there). Only the token
+   * goes: the calendar id and email stay, so a reconnect reuses that calendar instead of a new one.
+   */
   app.delete('/api/vendors/me/google-calendar', async (request, reply) => {
     const ctx = await requireOwnVendor(request, reply);
     if (!ctx) return;
-    await db.delete(vendorGoogleCalendar).where(eq(vendorGoogleCalendar.vendorId, ctx.vendor.id));
-    return { available: googleCalendarEnabled, connected: false, email: null, lastError: null };
+    const [row] = await db
+      .update(vendorGoogleCalendar)
+      .set({ refreshToken: null, lastError: null })
+      .where(eq(vendorGoogleCalendar.vendorId, ctx.vendor.id))
+      .returning({ email: vendorGoogleCalendar.googleEmail });
+    return { available: googleCalendarEnabled, connected: false, email: row?.email ?? null, lastError: null };
   });
 }

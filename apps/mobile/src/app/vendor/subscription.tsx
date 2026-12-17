@@ -15,6 +15,7 @@ import { confirm, notify } from '@/lib/confirm';
 import { formatDate } from '@/lib/dates';
 import { keys, useApiQuery } from '@/lib/query';
 import { useVendor } from '@/lib/vendor-context';
+import { PAYMENTS_IN_APP } from '@/lib/store';
 import { colors, fonts, radius, shadow, space } from '@/theme/tokens';
 
 const BILLING_KEY = ['billing'] as const;
@@ -118,6 +119,11 @@ export default function Subscription() {
                 ? `₪${current.priceMonthly} לחודש · החיוב הבא ${formatDate(b.planActiveUntil)}`
                 : 'ללא עלות'}
         </Text>
+        {!PAYMENTS_IN_APP ? (
+          <Text variant="caption" color="rgba(255,255,255,0.85)">
+            שינוי מסלול ותשלום אינם זמינים באפליקציה.
+          </Text>
+        ) : null}
         {!b.paymentsLive ? (
           <Text variant="caption" color={colors.goldLight}>
             מצב בדיקה: חיובים לא מתבצעים באמת עד חיבור הסליקה.
@@ -145,7 +151,9 @@ export default function Subscription() {
             {b.card ? `תוקף ${b.card.expiry ?? '—'} · משמש לחיוב החודשי` : 'נדרש כדי להמשיך במסלול בתשלום אחרי החודש החינמי'}
           </Text>
         </View>
-        <Button size="sm" variant={b.card ? 'ghost' : 'primary'} label={b.card ? 'החלפה' : 'שמירת כרטיס'} loading={busy === 'card'} onPress={saveCard} />
+        {PAYMENTS_IN_APP ? (
+          <Button size="sm" variant={b.card ? 'ghost' : 'primary'} label={b.card ? 'החלפה' : 'שמירת כרטיס'} loading={busy === 'card'} onPress={saveCard} />
+        ) : null}
       </View>
 
       ) : b.plan !== 'basic' ? (
@@ -159,7 +167,9 @@ export default function Subscription() {
               {`תשלום לחודש נוסף (₪${current.priceMonthly}) בדף התשלום המאובטח. החודש מתווסף לסוף התקופה.`}
             </Text>
           </View>
-          <Button size="sm" variant={lapsed || (daysLeft ?? 99) <= 7 ? 'primary' : 'ghost'} label="תשלום לחודש" loading={busy === 'pay'} onPress={() => payMonth()} />
+          {PAYMENTS_IN_APP ? (
+            <Button size="sm" variant={lapsed || (daysLeft ?? 99) <= 7 ? 'primary' : 'ghost'} label="תשלום לחודש" loading={busy === 'pay'} onPress={() => payMonth()} />
+          ) : null}
         </View>
       ) : null}
 
@@ -189,9 +199,9 @@ export default function Subscription() {
               <Text variant="label" color={colors.accent}>
                 המסלול הנוכחי
               </Text>
-            ) : (
+            ) : PAYMENTS_IN_APP ? (
               <Button variant={p.priceMonthly > current.priceMonthly ? 'primary' : 'outline'} label={`מעבר ל־${p.name}`} loading={busy === p.key} onPress={() => change(p.key)} />
-            )}
+            ) : null}
           </View>
         );
       })}

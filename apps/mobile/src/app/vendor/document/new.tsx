@@ -33,7 +33,8 @@ import { docKeys, docNumber, kindLabel } from '@/lib/documents';
 import { keys, useApiMutation, useApiQuery } from '@/lib/query';
 import { colors, fonts, radius, space } from '@/theme/tokens';
 
-type Source = { kind: DocumentKind; leadId: string | null; paymentId: string | null };
+/** deposit: a contract's deposit (agorot) when the vendor came from a sent contract. */
+type Source = { kind: DocumentKind; leadId: string | null; paymentId: string | null; deposit: string | null };
 type Form = {
   clientName: string;
   clientPhone: string;
@@ -71,16 +72,18 @@ function fromPrefill(p: DocumentPrefillDTO): Form {
  * which gives the next number, keeps the document in "my documents" and emails the copy.
  */
 export default function NewDocument() {
-  const params = useLocalSearchParams<{ kind?: string; leadId?: string; paymentId?: string }>();
+  const params = useLocalSearchParams<{ kind?: string; leadId?: string; paymentId?: string; deposit?: string }>();
   const [src, setSrc] = useState<Source>({
     kind: isKind(params.kind) ? params.kind : 'receipt',
     leadId: params.leadId || null,
     paymentId: params.paymentId || null,
+    deposit: params.deposit && /^\d{1,10}$/.test(params.deposit) ? params.deposit : null,
   });
   const qs = useMemo(() => {
     const u = new URLSearchParams({ kind: src.kind });
     if (src.leadId) u.set('leadId', src.leadId);
     if (src.paymentId) u.set('paymentId', src.paymentId);
+    if (src.deposit) u.set('deposit', src.deposit);
     return u.toString();
   }, [src]);
   const q = useApiQuery<DocumentPrefillDTO>(docKeys.prefill(qs), `/api/vendors/me/documents/prefill?${qs}`);
@@ -227,7 +230,7 @@ export default function NewDocument() {
                 variant="outline"
                 onPress={() => {
                   why.current = 'kind';
-                  setSrc((s) => ({ ...s, paymentId: null }));
+                  setSrc((s) => ({ ...s, paymentId: null, deposit: null }));
                 }}
               />
             </View>
@@ -358,7 +361,7 @@ export default function NewDocument() {
           setPicker(false);
           if (leadId === src.leadId) return;
           why.current = 'client';
-          setSrc((s) => ({ ...s, leadId, paymentId: null }));
+          setSrc((s) => ({ ...s, leadId, paymentId: null, deposit: null }));
         }}
         selected={src.leadId}
       />

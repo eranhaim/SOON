@@ -19,6 +19,7 @@ import { API_URL } from '@/lib/config';
 import { notify } from '@/lib/confirm';
 import { copyLink } from '@/lib/links';
 import { useApiMutation, useApiQuery } from '@/lib/query';
+import { PAYMENTS_IN_APP } from '@/lib/store';
 import { colors, fonts, radius, shadow, space } from '@/theme/tokens';
 
 export const PREMIUM_KEY = ['premium-site'] as const;
@@ -199,13 +200,15 @@ export function PremiumSite({ names, returnedPurchaseId }: { names: string; retu
               {d.paymentsLive ? 'תשלום חד־פעמי · כל העיצובים כלולים' : 'תשלום חד־פעמי · מצב בדיקה, לא מתבצע חיוב'}
             </Text>
           </View>
-          <Button
-            label="לרכישה"
-            icon="lock"
-            loading={buying}
-            disabled={!d.paymentsAvailable || !d.availableTemplates.length || returned?.status === 'pending'}
-            onPress={() => void buy()}
-          />
+          {PAYMENTS_IN_APP ? (
+            <Button
+              label="לרכישה"
+              icon="lock"
+              loading={buying}
+              disabled={!d.paymentsAvailable || !d.availableTemplates.length || returned?.status === 'pending'}
+              onPress={() => void buy()}
+            />
+          ) : null}
         </View>
       ) : null}
       {!d.purchased && !d.paymentsAvailable ? (

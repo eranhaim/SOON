@@ -282,13 +282,16 @@ export async function documentRoutes(app: FastifyInstance) {
   });
 
   /** The new-document form, filled from a client and one of their payments. */
-  app.get<{ Querystring: { kind?: string; leadId?: string; paymentId?: string } }>('/api/vendors/me/documents/prefill', async (request, reply) => {
+  app.get<{ Querystring: { kind?: string; leadId?: string; paymentId?: string; deposit?: string } }>('/api/vendors/me/documents/prefill', async (request, reply) => {
     const ctx = await requireOwnVendor(request, reply);
     if (!ctx) return;
     const q = request.query;
     const kind: DocumentKind = DOCUMENT_KINDS.some((k) => k.key === q.kind) ? (q.kind as DocumentKind) : 'receipt';
     let leadId = isUuid(q.leadId) ? q.leadId : null;
     let payment: typeof leadPayment.$inferSelect | null = null;
+    // A contract's deposit (from the "receipt for the deposit?" step after sending a contract).
+    const depositRaw = /^\d{1,10}$/.test(q.deposit ?? '') ? Number(q.deposit) : 0;
+    const deposit = depositRaw > 0 && depositRaw <= 1_000_000_000 ? depositRaw : null;
     if (q.paymentId) {
       if (!isUuid(q.paymentId)) return notFound(reply);
       const [p] = await db
@@ -351,7 +354,13 @@ export async function documentRoutes(app: FastifyInstance) {
       accountEmailOf(ctx.vendor),
     ]);
     const forEvent = client?.eventDate ? ` עבור האירוע ב־${dots(client.eventDate)}` : '';
-    const description = payment ? `${payment.title}${forEvent}` : forEvent ? forEvent.trim() : '';
+    const description = payment
+      ? `${payment.title}${forEvent}`
+      : deposit
+        ? `מקדמה${forEvent}`
+        : forEvent
+          ? forEvent.trim()
+          : '';
     const dto: DocumentPrefillDTO = {
       kind,
       nextNumber: next?.n ?? 1,
@@ -363,7 +372,7 @@ export async function documentRoutes(app: FastifyInstance) {
       clientAddress: client?.address ?? null,
       clientIdNumber: client?.idNumber ?? null,
       description,
-      amountAgorot: payment?.amountAgorot ?? (kind === 'quote' ? (client?.quoted ?? null) : null),
+      amountAgorot: payment?.amountAgorot ?? deposit ?? (kind === 'quote' ? (client?.quoted ?? null) : null),
       paymentMethod: (payment?.method as PaymentMethod | null) ?? null,
       issuedOn: todayIso(),
       existing: existing[0] ?? null,

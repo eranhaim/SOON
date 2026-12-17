@@ -1,0 +1,1 @@
+ALTER TABLE "vendor_google_calendar" ALTER COLUMN "refresh_token" DROP NOT NULL;

@@ -508,3 +508,37 @@ export const boardItemCreateSchema = z.object({
   vendorId: z.uuid().nullable().optional(),
   note: z.string().trim().max(500).nullable().optional(),
 });
+
+// ---------- user reports and blocks (App Store 1.2) ----------
+export const REPORT_REASONS = {
+  spam: 'ספאם או פרסום',
+  abuse: 'הטרדה או שפה פוגענית',
+  fake: 'מידע כוזב או התחזות',
+  inappropriate: 'תוכן לא הולם',
+  other: 'סיבה אחרת',
+} as const;
+export type ReportReason = keyof typeof REPORT_REASONS;
+
+export const reportSchema = z.object({
+  kind: z.enum(['vendor_chat', 'couple_chat', 'review', 'vendor', 'couple']),
+  targetId: z.uuid(),
+  reason: z.enum(Object.keys(REPORT_REASONS) as [ReportReason, ...ReportReason[]]),
+  details: z.string().trim().max(1000).optional(),
+});
+export type ReportInput = z.infer<typeof reportSchema>;
+
+export const chatBlockSchema = z.object({ blocked: z.boolean() });
+
+/**
+ * Words that are never allowed in public text (reviews, replies, community profiles).
+ * A short list of strong insults in Hebrew and English; reports and admins handle the rest.
+ */
+const BLOCKED_WORDS = [
+  'זונה', 'שרמוטה', 'שרמוטות', 'בן זונה', 'כוס אמק', 'כוסאמק', 'כוס אמא שלך', 'מניאק', 'מניאקים', 'זין שלי',
+  'אפס מאופס', 'חתיכת חרא', 'fuck', 'fucking', 'shit', 'bitch', 'cunt', 'whore', 'motherfucker',
+];
+const BLOCKED_RE = new RegExp(`(^|[^\\p{L}])(${BLOCKED_WORDS.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?=$|[^\\p{L}])`, 'iu');
+
+/** True when the text holds a blocked word (whole words only, any case). */
+export const hasBlockedWords = (text: string) => BLOCKED_RE.test(text);
+export const BLOCKED_WORDS_ERROR = 'הטקסט כולל מילים פוגעניות. נסחו אותו מחדש, בבקשה.';
